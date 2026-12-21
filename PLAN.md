@@ -3,6 +3,8 @@
 > **实施状态（更新）**：阶段 2/3/5 已完成并跑通（RAG 核心 + 评估 + 27 个测试）。阶段 4（UI）已完成，交付为 **Web 应用**（Bun.serve HTTP API + React/Tailwind）。**阶段 1（桌面壳）已接入 Electron 开发运行版**：`src/electron/main.cjs` 启动 Bun 后端子进程并打开桌面窗口，RAG 核心与 UI 组件零改动，保留 `bun:sqlite` 学习路径；`bun run electron:dev` 启动。原 Electrobun 方案因本机 Windows 环境网络与安全中心拦截暂缓，未来可换回。本次不含 electron-builder 安装包。
 >
 > **UI 改造（最近）**：保留 Electron 原生标题栏（含最小化/最大化/关闭按钮），仅去掉 File/Edit/View/Window 默认菜单栏；侧边栏支持按钮折叠/展开；「设置」入口移到底部状态栏左侧；状态栏显示后端连接状态与文档/片段/维度统计（复用 `/api/stats`）。窗口拖动与按钮由系统标题栏提供，无需 preload/IPC。
+>
+> **ONNX 嵌入（最近）**：新增第四种 embedding provider `onnx`（transformers.js + WASM，模型 `Xenova/bge-small-zh-v1.5` / 512 维 / q8），并设为应用默认；模型由用户手动放到 `data/models/`、不联网不打包、缺失时懒加载报错并提示路径。新增「对比实验」页（local vs onnx 双路内存重算召回对比，`compare.ts` + `/api/compare`）。demo 固定用 local 保留开箱即用。用户放入本地模型后已实测真实推理通过（输出 `[2,512]`、L2 范数≈1、语义相似度有效）；代码兼容 `onnx/model_quantized.onnx` 与扁平 `model_qint8.onnx` 两种布局，并修正 v3 的 `device:"auto"` 与小写 `cls` 参数。测试增至 36 个（新增 `onnx.test.ts` 契约测试 + 1 个有模型才跑的真实推理回归）。
 
 ## Context
 

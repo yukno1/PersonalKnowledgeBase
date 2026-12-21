@@ -12,4 +12,6 @@ export type {
   AnswerWithSources,
   StoreStats,
   AppConfig,
+  CompareResult,
+  CompareSide,
 } from "../bun/rag/types";

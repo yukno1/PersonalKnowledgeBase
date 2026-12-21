@@ -2,7 +2,7 @@
 
 从零手写的 RAG（检索增强生成）学习项目。目标是**理解每一步的原理**，而不是用框架快速拼成品。核心链路全部手写，刻意避开 LangChain.js 之类封装。
 
-> 当前进度：RAG 核心链路 + Web UI 全部完成并跑通。桌面端已接入 Electron（开发运行版）：Electron 主进程启动现有 Bun 后端并打开桌面窗口，RAG 核心与 UI 组件零改动（见文末）。
+> 当前进度：RAG 核心链路 + Web UI 全部完成并跑通。桌面端已接入 Electron（开发运行版）：Electron 主进程启动现有 Bun 后端并打开桌面窗口，RAG 核心与 UI 组件零改动（见文末）。已新增 **ONNX 本地语义嵌入**（默认 provider）+ **检索对比实验页**。
 
 ## 快速开始
 
@@ -14,13 +14,15 @@ bun run server          # 启动服务：http://localhost:3000 （浏览器打�
 bun run electron:dev    # 或：构建并启动 Electron 桌面窗口（需本机已安装 Bun）
 bun run electron        # 已有 dist/ 时直接启动桌面窗口
 
-bun run demo            # 或：命令行跑通全链路（无需网络/API key）
+bun run demo            # 或：命令行跑通全链路（固定用 local，无需模型/网络/API key）
 bun run demo <url>      # 可选：抓取一个静态网页（服务端渲染）
-bun test                # 27 个单元测试
+bun test                # 36 个单元测试（含 1 个有模型才跑的真实推理回归）
 bun run typecheck       # TypeScript 类型检查
 ```
 
-Web UI 含五个页面：抓取入库、知识库浏览、问答（带引用来源）、评估面板、设置（切换 provider/store）。开箱即用：默认 `local` embedding（无需 key）+ `extractive` 生成（抽取式，无需 key）+ `orama` 存储。先跑通、看懂，再切换云端模型或 Ollama。
+Web UI 含六个页面：抓取入库、知识库浏览、问答（带引用来源）、评估面板、**对比实验**（local vs onnx 召回差异）、设置（切换 provider/store）。
+
+开箱即用说明：`demo` 固定用 `local` 哈希向量（无需任何模型/网络/key），是学原理的入口；**应用/UI 默认 embedding 是 `onnx` 本地语义模型**（需手动放模型，见下节），生成默认 `extractive`（无需 key），存储默认 `orama`。想零配置先跑通，用 `bun run demo`。
 
 > 注意：请先 `bun run build` 再 `bun run server`；`demo` 与 `server` 共用 `data/kb.orama` 索引。
 
@@ -55,7 +57,7 @@ fetch   chunk   embed    store   RRF       LLM    命中率
 
 | 环境变量 | 说明 |
 |---|---|
-| `EMBEDDING_PROVIDER` | `local` / `cloud` / `ollama` |
+| `EMBEDDING_PROVIDER` | `onnx`（默认）/ `local` / `cloud` / `ollama` |
 | `EMBEDDING_DIMENSION` | 向量维度，切换模型后需与索引一致 |
 | `EMBEDDING_API_KEY` / `EMBEDDING_BASE_URL` / `EMBEDDING_MODEL` | 云端 embedding |
 | `LLM_PROVIDER` | `extractive` / `cloud` / `ollama` |
@@ -63,6 +65,35 @@ fetch   chunk   embed    store   RRF       LLM    命中率
 | `STORE` | `orama` / `sqlite` |
 
 **切换 embedding 模型/维度后必须重建索引**：`pipeline.rebuild()` 或直接删除 `data/kb.orama`。
+
+## ONNX 本地语义嵌入（默认 provider）
+
+应用默认用 `@huggingface/transformers` 在 Bun 进程内跑 **bge-small-zh-v1.5**（中文语义向量，512 维，q8 量化约 24MB），真实替代 `local` 的哈希假向量。核心实现见 `src/bun/rag/embed/onnx.ts`。
+
+**模型需你手动放置**（代码不联网、不自动下载）：
+
+```
+data/models/Xenova/bge-small-zh-v1.5/
+├── config.json
+├── tokenizer.json
+├── tokenizer_config.json
+├── model_qint8.onnx              # 布局 A：部分镜像/转换脚本的扁平 q8 文件（已实测）
+└── onnx/
+    └── model_quantized.onnx      # 布局 B：transformers.js 标准 q8 文件（二选一即可）
+```
+
+代码自动识别上面两种布局：扁平文件用 `dtype:"fp32"` + 显式文件名避免被拼成 `model_qint8_quantized.onnx`（文件本身仍是 q8 权重，ORT 正常执行）；标准布局用 `dtype:"q8"` + `subfolder:"onnx"`。
+
+国内可从镜像手动下载：`https://hf-mirror.com/Xenova/bge-small-zh-v1.5/tree/main` 与 `.../onnx/`。`data/models/` 已 gitignore，模型不入库、不打包。
+
+几个设计点（原理优先）：
+- **懒加载**：不在启动时加载模型，首次向量化（入库/问答/对比）才初始化；模型缺失时给出带路径的清晰错误，不降级、不崩溃，其余功能照常。
+- **WASM 注入**：transformers.js 在 Bun 下默认加载 native `onnxruntime-node`（有 segfault 记录），代码先把 `onnxruntime-web`（WASM）注入 `globalThis[Symbol.for("onnxruntime")]` 绕开它——保持零 native 依赖。v3.8.1 的 global ORT 分支不会填充 `supportedDevices`，因此传 `device:"auto"` 让 ORT Web 自己回落到 wasm（显式传 `"wasm"` 反而会报 Unsupported device）。
+- **离线**：`env.allowRemoteModels = false`，只读本地目录。
+- **CLS pooling + L2 归一化**：bge 取 `[CLS]` 位作整句向量；v3 的参数名是小写 `cls`，归一化后余弦相似度退化为点积。
+- **512 维**：与 `local` 的 384 维不兼容；切换后须重建索引（删 `data/kb.orama` 重新抓取）。
+
+**对比实验页**：侧边栏「对比实验」输入问题，对同一批已入库片段分别用 local/onnx 在内存重算向量、各取 top-10，并排展示召回差异（紫色标记两路都命中的片段）。这是纯只读实验，不动生产索引；实现见 `src/bun/rag/compare.ts`。
 
 ## 可切换存储层（新增要求的核心）
 
@@ -85,13 +116,15 @@ fetch   chunk   embed    store   RRF       LLM    命中率
 
 ## 测试
 
-`__tests__/` 下 5 个测试文件：
+`__tests__/` 下 7 个测试文件：
 
 - `cosine.test.ts` — 手写余弦相似度数值正确性。
 - `chunker.test.ts` — 三种分块策略边界。
 - `hybrid.test.ts` — RRF 融合计算与排序（用内存假 store）。
 - `prompt.test.ts` — 上下文编号、引用抽取、空结果。
 - `store-contract.test.ts` — **VectorStore 契约测试**，同一组用例跑任意实现（SQLite 实现后复用）。
+- `security.test.ts` — SSRF 防护与评估诚实性回归。
+- `onnx.test.ts` — **ONNX provider 契约**（mock 模型验证懒加载单例/CLS+normalize/维度条数校验/缺失报错）+ 1 个真实推理回归（检测到本地模型才跑，验证 512 维与 L2 归一化）。
 
 ## Web UI 与桌面壳（Electron）
 

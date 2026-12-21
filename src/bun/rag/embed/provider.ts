@@ -6,6 +6,7 @@ import type { AppConfig, EmbeddingProvider } from "../types";
 import { createLocalProvider } from "./local";
 import { createCloudProvider } from "./cloud";
 import { createOllamaProvider } from "./ollama";
+import { createOnnxProvider } from "./onnx";
 
 export function createEmbeddingProvider(config: AppConfig): EmbeddingProvider {
   switch (config.embedding.provider) {
@@ -13,10 +14,12 @@ export function createEmbeddingProvider(config: AppConfig): EmbeddingProvider {
       return createCloudProvider(config.embedding);
     case "ollama":
       return createOllamaProvider(config.embedding);
+    case "onnx":
+      return createOnnxProvider(config.embedding);
     case "local":
     default:
       return createLocalProvider(config.embedding.dimension);
   }
 }
 
-export { createLocalProvider, createCloudProvider, createOllamaProvider };
+export { createLocalProvider, createCloudProvider, createOllamaProvider, createOnnxProvider };

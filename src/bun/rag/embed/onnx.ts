@@ -1,0 +1,203 @@
+/**
+ * ONNX 本地嵌入 provider —— 用 transformers.js 在 Bun 进程内跑 bge-small-zh-v1.5。
+ *
+ * 设计要点（原理优先，值得读）：
+ *  1. 懒加载：不在创建 provider 时加载模型，而在首次 embed() 才初始化 pipeline。
+ *     这样应用启动/开配置页/浏览知识库都不受模型文件影响，只有真正需要向量化时才报错。
+ *  2. WASM 注入：transformers.js 在 Node-like 环境（含 Bun）默认加载 native 的
+ *     onnxruntime-node，后者在 Bun 下有 segfault 记录（oven-sh/bun#26081）。
+ *     我们在 import 前把纯 WASM 的 onnxruntime-web 注入 globalThis[Symbol.for("onnxruntime")]，
+ *     transformers.js 会优先使用它，从而完全绕开 native binding（也保持零 native 依赖）。
+ *     注意：v3.8.1 的 global ORT 分支不会填充 supportedDevices，所以必须用 device:"auto"
+ *     让 ORT Web 自己回落到 wasm；传 "wasm" 反而会抛 Unsupported device。
+ *  3. 离线：env.allowRemoteModels=false，只读 data/models/ 本地目录，不触发任何下载。
+ *  4. CLS pooling + L2 normalize：bge 系列用 [CLS] 位作整句向量；v3 的参数名是小写 "cls"。
+ *     归一化后余弦相似度=点积。
+ *  5. 兼容两种模型文件布局：transformers.js 标准的 onnx/model_quantized.onnx，
+ *     以及部分镜像/转换脚本产出的根目录 model_qint8.onnx（见 resolveModelLayout）。
+ *
+ * 可注入依赖（deps）仅用于测试：无需真实模型/WASM 即可验证校验逻辑与调用契约。
+ */
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+import type { AppConfig, EmbeddingProvider } from "../types";
+import { fileExists, projectPath } from "../paths";
+
+type EmbeddingConfig = AppConfig["embedding"];
+
+/** transformers.js 的 Tensor：这里只用到 tolist() */
+interface TensorLike {
+  tolist(): unknown;
+}
+
+/** feature-extraction pipeline 的调用签名 */
+type FeatureExtractor = (
+  texts: string[],
+  options: { pooling: "cls"; normalize: boolean },
+) => Promise<TensorLike>;
+
+/** 可注入依赖：测试时替换掉真实模型加载，避免下载/WASM */
+export interface OnnxDeps {
+  /** 校验模型文件是否齐全，缺失则抛错（含放置路径提示） */
+  assertModelFiles(): void;
+  /** 懒加载 extractor（只会被调用一次） */
+  loadExtractor(): Promise<FeatureExtractor>;
+}
+
+const ORT_SYMBOL = Symbol.for("onnxruntime");
+const MODEL_BASE_DIR = "data/models";
+const COMMON_FILES = ["config.json", "tokenizer.json"];
+const CANONICAL_MODEL_FILE = "onnx/model_quantized.onnx";
+const FLAT_MODEL_FILE = "model_qint8.onnx";
+
+/** 解析出的模型文件布局，决定 pipeline 的 subfolder / model_file_name / dtype */
+export interface ModelLayout {
+  subfolder: string;
+  modelFileName: string;
+  /** "q8" 走 transformers.js 标准命名；"fp32" 只是取消后缀拼接，文件本身仍是 q8 权重 */
+  dtype: "q8" | "fp32";
+  descriptor: string;
+}
+
+/**
+ * 校验模型文件并返回加载布局。兼容两种常见目录：
+ *   A. transformers.js 标准：onnx/model_quantized.onnx（dtype=q8 + subfolder=onnx）
+ *   B. 扁平 qint8 文件：model_qint8.onnx（dtype=fp32 + 显式文件名，避免被拼成 _quantized.onnx）
+ */
+export function checkModelFiles(modelId: string, baseDir: string = projectPath(MODEL_BASE_DIR)): ModelLayout {
+  const dir = path.join(baseDir, modelId);
+  const missingCommon = COMMON_FILES.filter((f) => !fileExists(path.join(dir, f)));
+  if (missingCommon.length > 0) {
+    throw new Error(
+      `[embed:onnx] 模型文件缺失，无法加载 ${modelId}。\n` +
+        `  期望目录：${dir}\n` +
+        `  缺失文件：${missingCommon.join(", ")}\n` +
+        `  ONNX 权重二选一：${CANONICAL_MODEL_FILE} 或 ${FLAT_MODEL_FILE}\n` +
+        `  请把模型文件放到上述目录（可从 https://hf-mirror.com/${modelId} 手动下载），` +
+        `或在「设置」里把 embedding provider 切回 local。`,
+    );
+  }
+
+  if (fileExists(path.join(dir, CANONICAL_MODEL_FILE))) {
+    return { subfolder: "onnx", modelFileName: "model", dtype: "q8", descriptor: CANONICAL_MODEL_FILE };
+  }
+  if (fileExists(path.join(dir, FLAT_MODEL_FILE))) {
+    return { subfolder: "", modelFileName: "model_qint8", dtype: "fp32", descriptor: FLAT_MODEL_FILE };
+  }
+
+  throw new Error(
+    `[embed:onnx] 模型文件缺失，无法加载 ${modelId}。\n` +
+      `  目录：${dir}\n` +
+      `  已有 config.json / tokenizer.json，但 ONNX 权重文件二选一即可：\n` +
+      `    A. ${CANONICAL_MODEL_FILE}（transformers.js 标准 q8 布局）\n` +
+      `    B. ${FLAT_MODEL_FILE}（部分镜像/转换脚本的扁平文件）\n` +
+      `  可从 https://hf-mirror.com/${modelId} 手动下载，或在「设置」里把 embedding provider 切回 local。`,
+  );
+}
+
+/**
+ * 注入 WASM 后端：从 transformers 入口解析其依赖的 onnxruntime-web，
+ * 先设好 wasmPaths 再挂到 globalThis，让 transformers 优先用它而非 native binding。
+ */
+async function injectWasmBackend(): Promise<void> {
+  const g = globalThis as Record<symbol, unknown>;
+  if (g[ORT_SYMBOL]) return; // 已注入，幂等
+
+  const require = createRequire(import.meta.url);
+  const tfEntry = require.resolve("@huggingface/transformers");
+  const ortEntry = require.resolve("onnxruntime-web", { paths: [path.dirname(tfEntry)] });
+  const ort = (await import(pathToFileURL(ortEntry).href)) as {
+    env: { wasm: { wasmPaths: string; numThreads: number } };
+  };
+  ort.env.wasm.wasmPaths = pathToFileURL(path.dirname(ortEntry) + path.sep).href;
+  ort.env.wasm.numThreads = 1; // Bun 下单线程最稳（避免 SharedArrayBuffer/worker 差异）
+  g[ORT_SYMBOL] = ort;
+}
+
+/** 默认依赖：真实加载模型 */
+function defaultDeps(config: EmbeddingConfig): OnnxDeps {
+  const modelId = config.model || "Xenova/bge-small-zh-v1.5";
+  const baseDir = projectPath(MODEL_BASE_DIR);
+  return {
+    assertModelFiles() {
+      checkModelFiles(modelId, baseDir);
+    },
+    async loadExtractor() {
+      const layout = checkModelFiles(modelId, baseDir);
+      await injectWasmBackend();
+      const tf = await import("@huggingface/transformers");
+      // 离线模式：只读本地目录，绝不联网
+      tf.env.allowRemoteModels = false;
+      tf.env.allowLocalModels = true;
+      tf.env.localModelPath = baseDir;
+      console.log(`[embed:onnx] 加载本地模型 ${modelId}（WASM，${layout.descriptor}）…`);
+      // device:"auto" 让注入的 ORT Web 回落到 wasm；v3.8.1 的 global ORT 分支不支持显式 "wasm"。
+      const extractor = await tf.pipeline("feature-extraction", modelId, {
+        dtype: layout.dtype,
+        model_file_name: layout.modelFileName,
+        subfolder: layout.subfolder,
+        device: "auto",
+      });
+      console.log(`[embed:onnx] 模型就绪，维度=${config.dimension}`);
+      return extractor as unknown as FeatureExtractor;
+    },
+  };
+}
+
+/**
+ * 创建 ONNX provider。
+ * @param config embedding 配置
+ * @param deps  可选依赖注入（仅测试用）
+ */
+export function createOnnxProvider(config: EmbeddingConfig, deps?: Partial<OnnxDeps>): EmbeddingProvider {
+  const resolved: OnnxDeps = { ...defaultDeps(config), ...deps };
+  // 单例懒加载：并发调用共享同一个初始化 Promise，失败后允许下次重试
+  let pending: Promise<FeatureExtractor> | null = null;
+
+  function getExtractor(): Promise<FeatureExtractor> {
+    if (!pending) {
+      pending = (async () => {
+        resolved.assertModelFiles();
+        return resolved.loadExtractor();
+      })().catch((err) => {
+        pending = null;
+        throw err;
+      });
+    }
+    return pending;
+  }
+
+  return {
+    name: `onnx:${config.model}`,
+    dimension: config.dimension,
+
+    async embed(texts: string[]): Promise<number[][]> {
+      if (texts.length === 0) return [];
+      const extractor = await getExtractor();
+      const output = await extractor(texts, { pooling: "cls", normalize: true });
+      const raw = output.tolist();
+
+      // 归一化成 number[][]：pipeline 对数组输入一般返回 [batch, dim]，
+      // 单条时个别版本可能返回 [dim]，这里统一包一层。
+      let vectors: number[][];
+      if (Array.isArray(raw) && raw.length > 0 && typeof raw[0] === "number") {
+        vectors = [raw as number[]];
+      } else {
+        vectors = raw as number[][];
+      }
+
+      if (vectors.length !== texts.length) {
+        throw new Error(`[embed:onnx] 返回数量 ${vectors.length} ≠ 输入 ${texts.length}`);
+      }
+      for (const v of vectors) {
+        if (v.length !== config.dimension) {
+          throw new Error(
+            `[embed:onnx] 向量维度 ${v.length} ≠ 配置的 ${config.dimension}（模型与维度不匹配，请重建索引）`,
+          );
+        }
+      }
+      return vectors;
+    },
+  };
+}

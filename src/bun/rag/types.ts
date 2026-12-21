@@ -145,7 +145,7 @@ export interface LLMProvider {
 export interface AppConfig {
   /** embedding 提供者 */
   embedding: {
-    provider: "local" | "cloud" | "ollama";
+    provider: "local" | "cloud" | "ollama" | "onnx";
     model: string;
     dimension: number;
     baseUrl?: string;
@@ -173,4 +173,34 @@ export interface AppConfig {
     rrfK: number;         // RRF 常数，通常 60
     minScore: number;     // 归一化向量相似度下限
   };
+}
+
+/** 对比实验：单个 provider 的一路召回结果 */
+export interface CompareSide {
+  /** provider 名（local / onnx） */
+  provider: string;
+  /** 该路向量维度 */
+  dimension: number;
+  /** 该路是否成功；失败时 error 有值，hits 为空 */
+  ok: boolean;
+  error?: string;
+  /** top-k 召回片段（按相似度降序） */
+  hits: Array<{
+    chunkId: string;
+    text: string;
+    title: string;
+    url: string;
+    score: number;
+    /** 该 chunk 是否也被另一路召回（UI 高亮用） */
+    inBoth: boolean;
+  }>;
+}
+
+/** 对比实验：同一问题、同一批 chunk，两路 embedding 的召回对比 */
+export interface CompareResult {
+  question: string;
+  /** 参与对比的 chunk 总数 */
+  chunkCount: number;
+  local: CompareSide;
+  onnx: CompareSide;
 }

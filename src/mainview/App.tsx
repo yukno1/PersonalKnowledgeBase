@@ -3,11 +3,12 @@ import UrlIngest from "./components/UrlIngest";
 import KnowledgeBase from "./components/KnowledgeBase";
 import Chat from "./components/Chat";
 import EvalPanel from "./components/EvalPanel";
+import Compare from "./components/Compare";
 import Settings from "./components/Settings";
 import { api } from "./api";
 import type { AnswerWithSources, StoreStats } from "../shared/types";
 
-type Tab = "ingest" | "kb" | "chat" | "eval" | "settings";
+type Tab = "ingest" | "kb" | "chat" | "eval" | "compare" | "settings";
 
 // 「设置」入口已移到底部状态栏，侧边栏只保留功能导航
 const TABS: Array<{ id: Exclude<Tab, "settings">; label: string; icon: string }> = [
@@ -15,6 +16,7 @@ const TABS: Array<{ id: Exclude<Tab, "settings">; label: string; icon: string }>
   { id: "kb", label: "知识库", icon: "▤" },
   { id: "chat", label: "问答", icon: "✦" },
   { id: "eval", label: "评估", icon: "◎" },
+  { id: "compare", label: "对比实验", icon: "⇄" },
 ];
 
 export default function App() {
@@ -114,6 +116,7 @@ export default function App() {
             {tab === "kb" && <KnowledgeBase refreshKey={refreshKey} onChanged={refresh} />}
             {tab === "chat" && <Chat onEval={(e) => setLastEval(e)} />}
             {tab === "eval" && <EvalPanel lastEval={lastEval} />}
+            {tab === "compare" && <Compare />}
             {tab === "settings" && <Settings onConfigChanged={refresh} />}
           </div>
         </main>

@@ -38,5 +38,8 @@ data/kb.orama
 data/kb.sqlite
 data/config.json
 
+# ONNX 本地模型文件（体积大，用户手动放置，不入库）
+data/models/
+
 # Electrobun / Hutch 工具链产物
 .hutch/

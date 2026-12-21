@@ -1,8 +1,8 @@
 {
   "embedding": {
-    "provider": "local",
-    "model": "local-hash-v1",
-    "dimension": 384,
+    "provider": "onnx",
+    "model": "Xenova/bge-small-zh-v1.5",
+    "dimension": 512,
     "baseUrl": "https://api.openai.com/v1",
     "apiKey": ""
   },

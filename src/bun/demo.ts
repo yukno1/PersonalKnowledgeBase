@@ -27,7 +27,10 @@ const SAMPLE_HTML = `
 
 async function main() {
   const config = loadConfig();
-  console.log("=== 配置 ===");
+  // demo 固定用 local 哈希向量：保留"无需模型文件/API key 也能跑通全链路"的学习入口。
+  // 应用/UI 默认仍是 onnx（见 config.ts）；想用 onnx 演示请先把模型放到 data/models/ 并改配置。
+  config.embedding = { ...config.embedding, provider: "local", model: "local-hash-v1", dimension: 384 };
+  console.log("=== 配置（demo 固定用 local 演示原理，应用默认 onnx）===");
   console.log(`embedding=${config.embedding.provider} 维度=${config.embedding.dimension} store=${config.store} llm=${config.llm.provider}`);
 
   const pipeline = createPipeline(config);

@@ -8,7 +8,7 @@ type LlmProvider = AppConfig["llm"]["provider"];
 type Store = AppConfig["store"];
 type ChunkStrategy = AppConfig["chunk"]["strategy"];
 
-const EMBEDDING_PROVIDERS: readonly EmbeddingProvider[] = ["local", "cloud", "ollama"];
+const EMBEDDING_PROVIDERS: readonly EmbeddingProvider[] = ["onnx", "local", "cloud", "ollama"];
 const LLM_PROVIDERS: readonly LlmProvider[] = ["extractive", "cloud", "ollama"];
 const STORES: readonly Store[] = ["orama", "sqlite"];
 const STRATEGIES: readonly ChunkStrategy[] = ["paragraph", "fixed", "overlap"];
@@ -41,7 +41,9 @@ export default function Settings({ onConfigChanged }: { onConfigChanged: () => v
 
   if (!config) return <Card title="设置"><p className="text-sm text-slate-400">加载中…</p></Card>;
 
+  // onnx 为默认：模型固定 512 维，切换 provider 会改变向量空间，须重建索引
   const dimChanged = config.embedding.provider !== "local";
+  const onnxHint = config.embedding.provider === "onnx";
 
   return (
     <div className="space-y-6">
@@ -102,9 +104,14 @@ export default function Settings({ onConfigChanged }: { onConfigChanged: () => v
           </Field>
         </div>
 
+        {onnxHint && (
+          <p className="mt-5 text-sm text-emerald-700 bg-emerald-50 rounded-lg px-4 py-3">
+            onnx 使用本地语义模型 bge-small-zh-v1.5（512 维）。请把模型文件放到 data/models/Xenova/bge-small-zh-v1.5/（config.json、tokenizer.json、onnx/model_quantized.onnx）；首次向量化时懒加载，不联网、不自动下载。
+          </p>
+        )}
         {dimChanged && (
-          <p className="mt-5 text-sm text-amber-700 bg-amber-50 rounded-lg px-4 py-3">
-            切换到非本地 embedding 后，向量维度会变化，请删除 data/kb.orama 并重新抓取入库。
+          <p className="mt-3 text-sm text-amber-700 bg-amber-50 rounded-lg px-4 py-3">
+            切换到非 local embedding 后，向量维度会变化，请删除 data/kb.orama 并重新抓取入库。
           </p>
         )}
         {config.store === "sqlite" && (

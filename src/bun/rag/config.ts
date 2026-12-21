@@ -7,12 +7,16 @@ import path from "node:path";
 import { fileExists, projectPath } from "./paths";
 import type { AppConfig } from "./types";
 
-/** 默认配置：local embedding 无需任何 API key 就能跑通全链路 */
+/**
+ * 默认配置：应用默认用 onnx 本地语义模型（bge-small-zh-v1.5，512 维）。
+ * 模型文件需用户手动放到 data/models/，首次向量化时懒加载；缺失会给出放置提示。
+ * 注意：demo.ts 会显式覆盖为 local 以保留"无模型也能跑通原理"的入口。
+ */
 export const DEFAULT_CONFIG: AppConfig = {
   embedding: {
-    provider: "local",
-    model: "local-hash-v1",
-    dimension: 384,
+    provider: "onnx",
+    model: "Xenova/bge-small-zh-v1.5",
+    dimension: 512,
     baseUrl: "https://api.openai.com/v1",
     apiKey: "",
   },
