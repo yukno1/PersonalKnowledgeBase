@@ -1,0 +1,134 @@
+/**
+ * 主链路编排：把各环节串成组合式 step，暴露两个高层 API。
+ *
+ * 这里刻意保持"组合式"——每一步都是独立的函数/类，
+ * 既方便逐环节学习调试，也为未来的工作流编排预留扩展点。
+ *
+ *   ingestUrl: URL → fetch → extract → chunk → embed → store
+ *   ask:       问题 → embed → hybrid retrieve → prompt → LLM → evaluate
+ */
+import type {
+  AnswerWithSources,
+  AppConfig,
+  Chunk,
+  Document,
+  StoredChunk,
+  StoreStats,
+  ChatMessage,
+} from "./types";
+import { fetchHtml } from "./ingest/fetcher";
+import { htmlToDocument } from "./ingest/extract";
+import { chunkDocument } from "./chunk/chunker";
+import { createEmbeddingProvider } from "./embed/provider";
+import { createStore } from "./store/provider";
+import { createHybridRetriever } from "./retrieve/hybrid";
+import { createLLMProvider } from "./generate/llm";
+import { buildMessages, buildContext } from "./generate/prompt";
+import { evaluateAnswer } from "./evaluate/evaluate";
+
+export interface Pipeline {
+  /** 抓取一个 URL，分块入库，返回入库统计 */
+  ingestUrl(url: string): Promise<{ document: Document; chunks: number }>;
+  /** 直接入库一个已提取的文档（便于本地文件/测试） */
+  ingestDocument(doc: Document): Promise<{ document: Document; chunks: number }>;
+  /** 问答：返回带来源与评估的答案 */
+  ask(question: string, onToken?: (token: string) => void): Promise<AnswerWithSources>;
+  /** 知识库统计 */
+  stats(): Promise<StoreStats>;
+  /** 列出片段 */
+  listChunks(documentId?: string): Promise<Chunk[]>;
+  /** 删除文档 */
+  deleteDocument(documentId: string): Promise<void>;
+  /** 重建索引 */
+  rebuild(): Promise<void>;
+  /** 关闭资源 */
+  close(): Promise<void>;
+}
+
+export function createPipeline(config: AppConfig): Pipeline {
+  const embedder = createEmbeddingProvider(config);
+  const store = createStore(config);
+  const retriever = createHybridRetriever(store, config);
+  const llm = createLLMProvider(config);
+
+  /** 把文档变成带向量的块并入库（ingest 的公共后半段） */
+  async function ingestChunks(doc: Document): Promise<{ document: Document; chunks: number }> {
+    const rawChunks = chunkDocument(doc, config.chunk);
+    if (rawChunks.length === 0) {
+      console.warn("[pipeline] 文档没有可入库的正文");
+      return { document: doc, chunks: 0 };
+    }
+    // 批量向量化：一次请求 embed 所有块，减少网络往返
+    const vectors = await embedder.embed(rawChunks.map((c) => c.text));
+    if (vectors.length !== rawChunks.length) {
+      throw new Error(`[pipeline] embedding 返回 ${vectors.length} 条 ≠ 分块 ${rawChunks.length} 条`);
+    }
+    const stored: StoredChunk[] = rawChunks.map((c, i) => ({ ...c, embedding: vectors[i]! }));
+    // 维度不匹配由 store 层处理（orama-store 遇到不同维度会忽略旧索引）；
+    // 这里不能每次 clear，否则第二次抓取会清空第一次入库的文档。
+    await store.upsert(stored);
+    console.log(`[pipeline] 入库完成：${stored.length} 块，维度 ${embedder.dimension}`);
+    return { document: doc, chunks: stored.length };
+  }
+
+  return {
+    async ingestUrl(url) {
+      console.log(`[pipeline] 抓取：${url}`);
+      const { html, finalUrl } = await fetchHtml(url);
+      const doc = htmlToDocument(html, finalUrl);
+      if (!doc.content || doc.content.length < 50) {
+        throw new Error(`[pipeline] 正文过短（${doc.content.length}字），可能抓取失败或页面无正文`);
+      }
+      return ingestChunks(doc);
+    },
+
+    async ingestDocument(doc) {
+      return ingestChunks(doc);
+    },
+
+    async ask(question, onToken) {
+      console.log(`[pipeline] 提问：${question}`);
+      // 1) 问题向量化（与入库用同一个 embedder，保证同一向量空间）
+      const [queryVector] = await embedder.embed([question]);
+      if (!queryVector) throw new Error("[pipeline] 问题向量化失败：未返回向量");
+      // 2) 混合检索 + RRF 融合
+      const retrieved = await retriever.retrieve(question, queryVector);
+      // 3) 组装 prompt
+      const messages = buildMessages(question, retrieved) as ChatMessage[];
+      // 4) 生成（流式或非流式）
+      let answer: string;
+      if (onToken) {
+        answer = await llm.chatStream(messages, onToken);
+      } else {
+        answer = await llm.chat(messages);
+      }
+      // 5) 评估
+      const sources = buildContext(retrieved).sources;
+      const evaluation = evaluateAnswer({ question, answer, retrieved });
+      console.log(`[pipeline] 回答完成：引用 ${evaluation.citedSources.join(",") || "无"}，grounded=${evaluation.grounded}`);
+      return { answer, sources, retrieved, evaluation };
+    },
+
+    async stats() {
+      return store.stats();
+    },
+
+    async listChunks(documentId) {
+      return store.listChunks(documentId);
+    },
+
+    async deleteDocument(documentId) {
+      await store.deleteByDocument(documentId);
+    },
+
+    async rebuild() {
+      // 重建索引：清空即可，内容需要重新 ingest（UI 会提示）
+      await store.clear();
+      console.log("[pipeline] 索引已清空，请重新抓取入库");
+    },
+
+    async close() {
+      await store.close();
+    },
+  };
+}

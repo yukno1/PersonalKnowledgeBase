@@ -1,0 +1,124 @@
+# RAG 与知识库学习项目
+
+从零手写的 RAG（检索增强生成）学习项目。目标是**理解每一步的原理**，而不是用框架快速拼成品。核心链路全部手写，刻意避开 LangChain.js 之类封装。
+
+> 当前进度：RAG 核心链路 + Web UI 全部完成并跑通。桌面端已接入 Electron（开发运行版）：Electron 主进程启动现有 Bun 后端并打开桌面窗口，RAG 核心与 UI 组件零改动（见文末）。
+
+## 快速开始
+
+```bash
+bun install
+bun run build           # 构建前端 UI 到 dist/
+bun run server          # 启动服务：http://localhost:3000 （浏览器打开即用）
+
+bun run electron:dev    # 或：构建并启动 Electron 桌面窗口（需本机已安装 Bun）
+bun run electron        # 已有 dist/ 时直接启动桌面窗口
+
+bun run demo            # 或：命令行跑通全链路（无需网络/API key）
+bun run demo <url>      # 可选：抓取一个静态网页（服务端渲染）
+bun test                # 27 个单元测试
+bun run typecheck       # TypeScript 类型检查
+```
+
+Web UI 含五个页面：抓取入库、知识库浏览、问答（带引用来源）、评估面板、设置（切换 provider/store）。开箱即用：默认 `local` embedding（无需 key）+ `extractive` 生成（抽取式，无需 key）+ `orama` 存储。先跑通、看懂，再切换云端模型或 Ollama。
+
+> 注意：请先 `bun run build` 再 `bun run server`；`demo` 与 `server` 共用 `data/kb.orama` 索引。
+
+## 链路总览
+
+```
+采集 → 分块 → 向量化 → 入库 → 混合检索 → 生成 → 评估
+fetch   chunk   embed    store   RRF       LLM    命中率
+                                  ↑
+                          VectorStore（唯一可插拔点）
+                          ├─ Orama（当前）
+                          └─ SQLite（未来手写）
+```
+
+## 学习路线（按源码顺序读）
+
+1. `src/bun/rag/types.ts` — 先看懂所有数据结构，尤其 `VectorStore` 接口。
+2. `src/bun/rag/ingest/fetcher.ts` / `extract.ts` — 抓取与正文提取（fetch + cheerio，含 robots 与限速）。
+3. `src/bun/rag/chunk/chunker.ts` — 三种分块策略：固定 / 按段落 / 重叠窗口。
+4. `src/bun/rag/embed/local.ts` — **重点**：哈希向量化，理解"文本 → 向量"和最朴素的语义相似度。
+5. `src/bun/rag/store/orama-store.ts` — 存储实现：向量检索 + BM25 全文检索 + 持久化。
+6. `src/bun/rag/retrieve/hybrid.ts` — **重点**：手写余弦相似度 + RRF 融合公式。
+7. `src/bun/rag/generate/prompt.ts` — 上下文组装、引用编号、防幻觉约束。
+8. `src/bun/rag/generate/llm.ts` — 抽取式 / 云端 / Ollama 三种生成方式。
+9. `src/bun/rag/evaluate/evaluate.ts` — 命中率、引用溯源、grounded 判定。
+10. `src/bun/rag/pipeline.ts` — 把以上串成组合式 step，暴露 `ingestUrl()` / `ask()`。
+11. `src/bun/demo.ts` — 端到端演示。
+
+## 配置
+
+复制 `data/config.example.json` 为 `data/config.json` 后修改（该文件已 gitignore）。也可用环境变量覆盖：
+
+| 环境变量 | 说明 |
+|---|---|
+| `EMBEDDING_PROVIDER` | `local` / `cloud` / `ollama` |
+| `EMBEDDING_DIMENSION` | 向量维度，切换模型后需与索引一致 |
+| `EMBEDDING_API_KEY` / `EMBEDDING_BASE_URL` / `EMBEDDING_MODEL` | 云端 embedding |
+| `LLM_PROVIDER` | `extractive` / `cloud` / `ollama` |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | 云端 / 本地 LLM |
+| `STORE` | `orama` / `sqlite` |
+
+**切换 embedding 模型/维度后必须重建索引**：`pipeline.rebuild()` 或直接删除 `data/kb.orama`。
+
+## 可切换存储层（新增要求的核心）
+
+上游 pipeline 只依赖 `VectorStore` 接口。切换实现只改 `config.store`，不改任何上层代码。
+
+- 当前实现：`store/orama-store.ts`。
+- 未来实现：`store/sqlite-store.ts`（骨架已就位，方法抛"未实现"）。
+
+### 进阶学习任务：手写 `bun:sqlite` 简易向量库
+
+填充 `store/sqlite-store.ts`，路线已验证可行：
+
+1. 用 `bun:sqlite` 建 `chunks` 表 + FTS5 虚表（内置 BM25，无需外部扩展）。
+2. 向量以 `Float32Array` 的 BLOB 存取，读出为 `Uint8Array` 再转回 `Float32Array`。
+3. `vectorSearch` 手写余弦相似度暴力扫描（抄 `retrieve/hybrid.ts` 的 `cosineSimilarity`），学习向量检索本质。
+4. `fullTextSearch` 用 FTS5 的 `bm25()` 排序。
+5. 通过 `config.store = "sqlite"` 切换，复用 `__tests__/store-contract.test.ts` 的契约测试验证与 Orama 行为一致。
+
+> 刻意不用 sqlite-vec 扩展：它在 Bun 上有已知兼容坑，手写暴力检索反而更能学到原理。小语料下性能完全够用。
+
+## 测试
+
+`__tests__/` 下 5 个测试文件：
+
+- `cosine.test.ts` — 手写余弦相似度数值正确性。
+- `chunker.test.ts` — 三种分块策略边界。
+- `hybrid.test.ts` — RRF 融合计算与排序（用内存假 store）。
+- `prompt.test.ts` — 上下文编号、引用抽取、空结果。
+- `store-contract.test.ts` — **VectorStore 契约测试**，同一组用例跑任意实现（SQLite 实现后复用）。
+
+## Web UI 与桌面壳（Electron）
+
+**当前桌面方案：Electron（开发运行版）**。原计划用 Electrobun 2.x（Bun 主进程 + 系统 WebView），实测在 Windows 上遇到两处环境阻塞：
+
+1. Hutch 安装器的 tar 路径 bug（已修复：让系统 `tar.exe` 优先于 Git Bash 的 GNU tar）。
+2. bun 工具链下载失败（`HttpConnectionClosing`）+ 安全中心拦截安装进程（不可绕过）。
+
+因此桌面端**暂时改用 Electron**：`src/electron/main.cjs` 是 Electron 主进程，启动时先探测 `http://127.0.0.1:3000` 是否已有服务；没有就用 `spawn` 拉起 `src/bun/server.ts`（Bun 子进程），就绪后打开 `BrowserWindow` 加载该地址；关闭窗口时自动 kill 子进程释放端口。
+
+**为什么后端仍用 Bun 子进程**：`bun:sqlite` 是 Bun 专有 API，是你未来手写简易向量库的核心学习目标；若把后端迁到 Node 运行时则无法使用。此方案下 RAG 核心与前端组件**零改动**，桌面与浏览器共用同一套 HTTP API 和 UI，行为完全一致，将来环境允许时也可随时换回 Electrobun。
+
+> 前提：本机需安装 Bun（backend 由它承载），且首次 `bun add -d electron` 需下载 Electron 二进制（国内可用 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 加速）。
+> 本次仅做开发运行，未引入 electron-builder 打包；如需交付安装包再单独配置。
+
+**与桌面壳解耦的设计**：所有前后端通信都集中在 `src/mainview/api.ts`（同源相对路径 `fetch`）。桌面只是加载同一个 URL，所以五个组件一行都不用改。
+
+## 项目结构补充
+
+```
+src/electron/main.cjs          # Electron 主进程（spawn Bun 后端 + 窗口 + 生命周期）
+src/bun/server.ts              # HTTP API + 静态托管（Web UI 与桌面共用后端）
+src/mainview/
+├── api.ts                     # 前后端通信（同源相对路径 fetch）
+├── App.tsx / main.tsx / style.css
+└── components/                # UrlIngest / KnowledgeBase / Chat / EvalPanel / Settings
+src/shared/types.ts            # 前后端共享协议
+index.html / vite.config.ts    # 前端入口与构建配置
+```
+

@@ -1,0 +1,27 @@
+{
+  "embedding": {
+    "provider": "local",
+    "model": "local-hash-v1",
+    "dimension": 384,
+    "baseUrl": "https://api.openai.com/v1",
+    "apiKey": ""
+  },
+  "llm": {
+    "provider": "extractive",
+    "model": "extractive-v1",
+    "baseUrl": "https://api.openai.com/v1",
+    "apiKey": ""
+  },
+  "store": "orama",
+  "chunk": {
+    "strategy": "paragraph",
+    "size": 300,
+    "overlap": 80
+  },
+  "retrieve": {
+    "topK": 5,
+    "candidateK": 20,
+    "rrfK": 60,
+    "minScore": 0
+  }
+}
