@@ -1,6 +1,8 @@
 # RAG 与知识库学习项目 —— 实施方案
 
 > **实施状态（更新）**：阶段 2/3/5 已完成并跑通（RAG 核心 + 评估 + 27 个测试）。阶段 4（UI）已完成，交付为 **Web 应用**（Bun.serve HTTP API + React/Tailwind）。**阶段 1（桌面壳）已接入 Electron 开发运行版**：`src/electron/main.cjs` 启动 Bun 后端子进程并打开桌面窗口，RAG 核心与 UI 组件零改动，保留 `bun:sqlite` 学习路径；`bun run electron:dev` 启动。原 Electrobun 方案因本机 Windows 环境网络与安全中心拦截暂缓，未来可换回。本次不含 electron-builder 安装包。
+>
+> **UI 改造（最近）**：保留 Electron 原生标题栏（含最小化/最大化/关闭按钮），仅去掉 File/Edit/View/Window 默认菜单栏；侧边栏支持按钮折叠/展开；「设置」入口移到底部状态栏左侧；状态栏显示后端连接状态与文档/片段/维度统计（复用 `/api/stats`）。窗口拖动与按钮由系统标题栏提供，无需 preload/IPC。
 
 ## Context
 

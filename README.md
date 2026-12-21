@@ -107,12 +107,14 @@ fetch   chunk   embed    store   RRF       LLM    命中率
 > 前提：本机需安装 Bun（backend 由它承载），且首次 `bun add -d electron` 需下载 Electron 二进制（国内可用 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 加速）。
 > 本次仅做开发运行，未引入 electron-builder 打包；如需交付安装包再单独配置。
 
+**桌面窗口 UI**：保留原生标题栏（含最小化 / 最大化 / 关闭按钮），仅去掉 File/Edit/View/Window 默认菜单栏（`Menu.setApplicationMenu(null)`），减少一条无用的深色菜单条。底部状态栏左侧是「设置」入口，右侧显示后端连接状态与文档/片段/维度统计；侧边栏顶部的 `« / »` 按钮可折叠/展开（宽 224px ↔ 图标窄条 64px）。窗口拖动、按钮均由系统标题栏提供，无需 preload/IPC。
+
 **与桌面壳解耦的设计**：所有前后端通信都集中在 `src/mainview/api.ts`（同源相对路径 `fetch`）。桌面只是加载同一个 URL，所以五个组件一行都不用改。
 
 ## 项目结构补充
 
 ```
-src/electron/main.cjs          # Electron 主进程（spawn Bun 后端 + 窗口 + 生命周期）
+src/electron/main.cjs          # Electron 主进程（spawn Bun 后端 + 原生标题栏 + 生命周期）
 src/bun/server.ts              # HTTP API + 静态托管（Web UI 与桌面共用后端）
 src/mainview/
 ├── api.ts                     # 前后端通信（同源相对路径 fetch）

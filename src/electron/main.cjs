@@ -11,7 +11,7 @@
  * 注意：本文件用 CommonJS（.cjs），因为 package.json 是 type: module，
  * 而 Electron 主进程对 CJS 支持最稳，且无需编译。
  */
-const { app, BrowserWindow, dialog } = require("electron");
+const { app, BrowserWindow, dialog, Menu } = require("electron");
 const { spawn, execSync } = require("node:child_process");
 const http = require("node:http");
 const path = require("node:path");
@@ -139,6 +139,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: "RAG 学习工作台",
+    // 保留原生标题栏：最小化/最大化/关闭按钮由系统标题栏提供，无需自定义 IPC
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -193,7 +194,10 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(bootstrap);
+  app.whenReady().then(() => {
+    Menu.setApplicationMenu(null); // 仅去掉 File/Edit/View/Window 菜单栏，保留原生标题栏
+    bootstrap();
+  });
 
   app.on("before-quit", () => {
     killServer();
