@@ -7,13 +7,13 @@
  * 安全：只绑定回环地址、不开通配符 CORS、API key 永不出现在响应里。
  */
 import { loadConfig, saveConfig, readConfigFile } from "./rag/config";
-import { createPipeline, type Pipeline } from "./rag/pipeline";
-import { compareRetrieval } from "./rag/compare";
+import { createEnginePipeline } from "./rag/engine";
+import type { Pipeline } from "./rag/pipeline";
 import type { AppConfig } from "./rag/types";
 import { projectPath } from "./rag/paths";
 
 let config: AppConfig = loadConfig();
-let pipeline: Pipeline = createPipeline(config);
+let pipeline: Pipeline = createEnginePipeline(config);
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "127.0.0.1"; // 仅本机，避免局域网暴露
@@ -43,7 +43,7 @@ function publicConfig(c: AppConfig): Record<string, unknown> {
 /** 重建 pipeline（切换 provider/store 配置后调用） */
 function rebuildPipeline(): void {
   config = loadConfig();
-  pipeline = createPipeline(config);
+  pipeline = createEnginePipeline(config);
 }
 
 /** 静态文件服务：优先 dist/，找不到返回 index.html（SPA） */
@@ -139,14 +139,6 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
     if (!documentId) return json({ error: "缺少 documentId" }, 400);
     await pipeline.deleteDocument(documentId);
     return json({ ok: true });
-  }
-
-  // POST /api/compare —— 对比 local 与 onnx 两路召回（内存重算，不动生产索引）
-  if (path === "/api/compare" && req.method === "POST") {
-    const { question, k } = (await req.json()) as { question: string; k?: number };
-    if (!question) return json({ error: "缺少 question" }, 400);
-    const chunks = await pipeline.listChunks();
-    return json(await compareRetrieval(config, question, chunks, { k }));
   }
 
   // POST /api/rebuild —— 清空索引

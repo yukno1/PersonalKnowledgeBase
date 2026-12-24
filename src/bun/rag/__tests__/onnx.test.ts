@@ -113,6 +113,8 @@ describe("checkModelFiles 缺失提示", () => {
       expect(msg).toContain("model_quantized.onnx");
       expect(msg).toContain("model_qint8.onnx");
       expect(msg).toContain("hf-mirror.com");
+      expect(msg).toContain("cloud / ollama API");
+      expect(msg).not.toContain("切回 local");
     }
   });
 });

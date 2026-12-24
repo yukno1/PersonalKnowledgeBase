@@ -3,12 +3,14 @@ import Card from "./Card";
 import { api } from "../api";
 import type { AppConfig } from "../../shared/types";
 
+type Engine = AppConfig["engine"];
 type EmbeddingProvider = AppConfig["embedding"]["provider"];
 type LlmProvider = AppConfig["llm"]["provider"];
 type Store = AppConfig["store"];
 type ChunkStrategy = AppConfig["chunk"]["strategy"];
 
-const EMBEDDING_PROVIDERS: readonly EmbeddingProvider[] = ["onnx", "local", "cloud", "ollama"];
+const ENGINES: readonly Engine[] = ["llamaindex", "handwritten"];
+const EMBEDDING_PROVIDERS: readonly EmbeddingProvider[] = ["onnx", "cloud", "ollama"];
 const LLM_PROVIDERS: readonly LlmProvider[] = ["extractive", "cloud", "ollama"];
 const STORES: readonly Store[] = ["orama", "sqlite"];
 const STRATEGIES: readonly ChunkStrategy[] = ["paragraph", "fixed", "overlap"];
@@ -41,14 +43,16 @@ export default function Settings({ onConfigChanged }: { onConfigChanged: () => v
 
   if (!config) return <Card title="设置"><p className="text-sm text-slate-400">加载中…</p></Card>;
 
-  // onnx 为默认：模型固定 512 维，切换 provider 会改变向量空间，须重建索引
-  const dimChanged = config.embedding.provider !== "local";
+  // 切换 provider 会改变向量空间，须重建索引
   const onnxHint = config.embedding.provider === "onnx";
 
   return (
     <div className="space-y-6">
-      <Card title="设置" subtitle="切换模型与存储实现（切换后需重建索引）">
+      <Card title="设置" subtitle="切换引擎、模型与存储实现（切换模型/维度需重建索引）">
         <div className="space-y-5">
+          <Field label="RAG 引擎">
+            <Select value={config.engine} onChange={(v) => patch({ engine: v })} options={ENGINES} />
+          </Field>
           <Field label="Embedding 提供者">
             <Select
               value={config.embedding.provider}
@@ -104,14 +108,12 @@ export default function Settings({ onConfigChanged }: { onConfigChanged: () => v
           </Field>
         </div>
 
+        <p className="mt-5 text-sm text-slate-600">
+          两种 RAG 引擎共用同一份向量索引与手写 RRF 混合检索，切换 engine 无需重建索引；handwritten 为原理学习回退入口。
+        </p>
         {onnxHint && (
           <p className="mt-5 text-sm text-emerald-700 bg-emerald-50 rounded-lg px-4 py-3">
-            onnx 使用本地语义模型 bge-small-zh-v1.5（512 维）。请把模型文件放到 data/models/Xenova/bge-small-zh-v1.5/（config.json、tokenizer.json、onnx/model_quantized.onnx）；首次向量化时懒加载，不联网、不自动下载。
-          </p>
-        )}
-        {dimChanged && (
-          <p className="mt-3 text-sm text-amber-700 bg-amber-50 rounded-lg px-4 py-3">
-            切换到非 local embedding 后，向量维度会变化，请删除 data/kb.orama 并重新抓取入库。
+            onnx 使用本地语义模型 bge-small-zh-v1.5（512 维）。请把模型文件放到 data/models/Xenova/bge-small-zh-v1.5/（config.json、tokenizer.json、model_qint8.onnx 或 onnx/model_quantized.onnx）；首次向量化时懒加载，不联网、不自动下载。
           </p>
         )}
         {config.store === "sqlite" && (

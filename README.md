@@ -2,7 +2,7 @@
 
 从零手写的 RAG（检索增强生成）学习项目。目标是**理解每一步的原理**，而不是用框架快速拼成品。核心链路全部手写，刻意避开 LangChain.js 之类封装。
 
-> 当前进度：RAG 核心链路 + Web UI 全部完成并跑通。桌面端已接入 Electron（开发运行版）：Electron 主进程启动现有 Bun 后端并打开桌面窗口，RAG 核心与 UI 组件零改动（见文末）。已新增 **ONNX 本地语义嵌入**（默认 provider）+ **检索对比实验页**。
+> 当前进度：RAG 核心链路 + Web UI 全部完成并跑通。桌面端已接入 Electron（开发运行版）：Electron 主进程启动现有 Bun 后端并打开桌面窗口，RAG 核心与 UI 组件零改动（见文末）。已新增 **ONNX 本地语义嵌入**（默认 provider），并接入 **LlamaIndex 作为默认 RAG 编排引擎**（可通过 `engine` 切回手写主线）。
 
 ## 快速开始
 
@@ -14,27 +14,27 @@ bun run server          # 启动服务：http://localhost:3000 （浏览器打�
 bun run electron:dev    # 或：构建并启动 Electron 桌面窗口（需本机已安装 Bun）
 bun run electron        # 已有 dist/ 时直接启动桌面窗口
 
-bun run demo            # 或：命令行跑通全链路（固定用 local，无需模型/网络/API key）
+bun run demo            # 或：命令行走手写主线跑通全链路（embedding 沿用当前配置）
 bun run demo <url>      # 可选：抓取一个静态网页（服务端渲染）
-bun test                # 36 个单元测试（含 1 个有模型才跑的真实推理回归）
+bun test                # 44 个单元测试（含 2 个有模型才跑的真实推理回归）
 bun run typecheck       # TypeScript 类型检查
 ```
 
-Web UI 含六个页面：抓取入库、知识库浏览、问答（带引用来源）、评估面板、**对比实验**（local vs onnx 召回差异）、设置（切换 provider/store）。
+Web UI 含五个页面：抓取入库、知识库浏览、问答（带引用来源）、评估面板、设置（切换 engine/provider/store）。
 
-开箱即用说明：`demo` 固定用 `local` 哈希向量（无需任何模型/网络/key），是学原理的入口；**应用/UI 默认 embedding 是 `onnx` 本地语义模型**（需手动放模型，见下节），生成默认 `extractive`（无需 key），存储默认 `orama`。想零配置先跑通，用 `bun run demo`。
+前置条件：embedding 只支持 **本地 ONNX 模型**（`onnx`，默认）或 **API**（`cloud` / `ollama`），没有免模型的哈希向量入口。应用/UI 默认 `engine=llamaindex` + `onnx` 本地语义模型（需手动放模型，见下节）；生成默认 `extractive`（无需 key），存储默认 `orama`。`demo` 固定用 `engine=handwritten` 演示手写主线，但 embedding 沿用当前配置，与 `server` 使用同一向量空间。
 
-> 注意：请先 `bun run build` 再 `bun run server`；`demo` 与 `server` 共用 `data/kb.orama` 索引。
+> 注意：请先 `bun run build` 再 `bun run server`；`demo` 与 `server` 共用 `data/kb.orama` 索引，切换 embedding provider / 维度后须重建索引。
 
 ## 链路总览
 
 ```
-采集 → 分块 → 向量化 → 入库 → 混合检索 → 生成 → 评估
-fetch   chunk   embed    store   RRF       LLM    命中率
-                                  ↑
-                          VectorStore（唯一可插拔点）
-                          ├─ Orama（当前）
-                          └─ SQLite（未来手写）
+采集 → [引擎: llamaindex（默认）/ handwritten] → 混合检索 → 生成 → 评估
+fetch    Document/NodeParser/Embedding/Index      RRF       LLM    命中率
+                     ↓
+         VectorStore（唯一可插拔点）
+         ├─ Orama（当前）
+         └─ SQLite（未来手写）
 ```
 
 ## 学习路线（按源码顺序读）
@@ -42,7 +42,7 @@ fetch   chunk   embed    store   RRF       LLM    命中率
 1. `src/bun/rag/types.ts` — 先看懂所有数据结构，尤其 `VectorStore` 接口。
 2. `src/bun/rag/ingest/fetcher.ts` / `extract.ts` — 抓取与正文提取（fetch + cheerio，含 robots 与限速）。
 3. `src/bun/rag/chunk/chunker.ts` — 三种分块策略：固定 / 按段落 / 重叠窗口。
-4. `src/bun/rag/embed/local.ts` — **重点**：哈希向量化，理解"文本 → 向量"和最朴素的语义相似度。
+4. `src/bun/rag/embed/onnx.ts` — **重点**：本地 ONNX 语义向量化（WASM 注入、离线加载、CLS pooling + L2 归一化），理解"文本 → 向量"和语义相似度。
 5. `src/bun/rag/store/orama-store.ts` — 存储实现：向量检索 + BM25 全文检索 + 持久化。
 6. `src/bun/rag/retrieve/hybrid.ts` — **重点**：手写余弦相似度 + RRF 融合公式。
 7. `src/bun/rag/generate/prompt.ts` — 上下文组装、引用编号、防幻觉约束。
@@ -57,18 +57,21 @@ fetch   chunk   embed    store   RRF       LLM    命中率
 
 | 环境变量 | 说明 |
 |---|---|
-| `EMBEDDING_PROVIDER` | `onnx`（默认）/ `local` / `cloud` / `ollama` |
+| `EMBEDDING_PROVIDER` | `onnx`（默认，本地模型）/ `cloud` / `ollama`（API） |
 | `EMBEDDING_DIMENSION` | 向量维度，切换模型后需与索引一致 |
 | `EMBEDDING_API_KEY` / `EMBEDDING_BASE_URL` / `EMBEDDING_MODEL` | 云端 embedding |
 | `LLM_PROVIDER` | `extractive` / `cloud` / `ollama` |
 | `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | 云端 / 本地 LLM |
 | `STORE` | `orama` / `sqlite` |
+| `ENGINE` | `llamaindex`（默认）/ `handwritten`（原理学习回退入口） |
+
+**切换 `ENGINE` 不需要重建索引**：两条引擎共用同一份 `data/kb.orama` 与手写 RRF 混合检索；只有切换 embedding provider / 维度时才需要重建。
 
 **切换 embedding 模型/维度后必须重建索引**：`pipeline.rebuild()` 或直接删除 `data/kb.orama`。
 
 ## ONNX 本地语义嵌入（默认 provider）
 
-应用默认用 `@huggingface/transformers` 在 Bun 进程内跑 **bge-small-zh-v1.5**（中文语义向量，512 维，q8 量化约 24MB），真实替代 `local` 的哈希假向量。核心实现见 `src/bun/rag/embed/onnx.ts`。
+应用默认用 `@huggingface/transformers` 在 Bun 进程内跑 **bge-small-zh-v1.5**（中文语义向量，512 维，q8 量化约 24MB）。核心实现见 `src/bun/rag/embed/onnx.ts`。
 
 **模型需你手动放置**（代码不联网、不自动下载）：
 
@@ -91,9 +94,23 @@ data/models/Xenova/bge-small-zh-v1.5/
 - **WASM 注入**：transformers.js 在 Bun 下默认加载 native `onnxruntime-node`（有 segfault 记录），代码先把 `onnxruntime-web`（WASM）注入 `globalThis[Symbol.for("onnxruntime")]` 绕开它——保持零 native 依赖。v3.8.1 的 global ORT 分支不会填充 `supportedDevices`，因此传 `device:"auto"` 让 ORT Web 自己回落到 wasm（显式传 `"wasm"` 反而会报 Unsupported device）。
 - **离线**：`env.allowRemoteModels = false`，只读本地目录。
 - **CLS pooling + L2 归一化**：bge 取 `[CLS]` 位作整句向量；v3 的参数名是小写 `cls`，归一化后余弦相似度退化为点积。
-- **512 维**：与 `local` 的 384 维不兼容；切换后须重建索引（删 `data/kb.orama` 重新抓取）。
+- **512 维**：切换模型或维度后须重建索引（删 `data/kb.orama` 重新抓取）。
 
-**对比实验页**：侧边栏「对比实验」输入问题，对同一批已入库片段分别用 local/onnx 在内存重算向量、各取 top-10，并排展示召回差异（紫色标记两路都命中的片段）。这是纯只读实验，不动生产索引；实现见 `src/bun/rag/compare.ts`。
+## LlamaIndex 编排（默认引擎）
+
+应用默认 `config.engine = "llamaindex"`，用 `llamaindex@0.12.1`（精确锁版本）驱动入库与索引生命周期；`handwritten` 保留原来的 `pipeline.ts` 作为原理学习与回退入口，36 个既有测试全部保持通过。
+
+三个薄适配层位于 `src/bun/rag/llamaindex/`，由 `src/bun/rag/engine.ts` 按 `config.engine` 分派：
+
+- `embedding.ts`：`OnnxEmbeddingAdapter extends BaseEmbedding`，懒委托 `createEmbeddingProvider(config)`（保持 ONNX 的 WASM 注入顺序与离线约束），批量覆写 `getTextEmbeddings`。
+- `node-parser.ts`：`HandwrittenChunkNodeParser extends NodeParser`，复用 `chunkDocument()`，因此 `config.chunk` 在两条引擎下语义一致、片段 ID 仍是 `${documentId}:${index}`。
+- `vector-store.ts`：`LlamaIndexVectorStoreBridge extends BaseVectorStore`，把 `BaseNode` 与 `VectorStoreQueryResult` 双向映射到项目 `VectorStore`，`storesText=true`，Orama 仍是单份事实来源。
+
+设计边界：
+- **不用 LlamaIndex 的 WebReader**：抓取仍走 `fetchHtml` 的 SSRF/robots/限速校验，再转成 `llamaindex.Document`。
+- **不用 `QueryEngine` / `ResponseSynthesizer` 生成**：保留 `prompt.ts` 的 `[编号]` 引用与 `evaluate.ts` 的 `grounded` 评估；`ask()` 用 LlamaIndex `getQueryEmbedding` 取问题向量后交给手写 RRF（`retrieve/hybrid.ts`），因此 `EvalPanel` 的双路排名零改动。
+- **版本风险**：LlamaIndex.TS 的 `@llamaindex/core`、`@llamaindex/huggingface` 已标记 deprecated，故锁定 `0.12.1` 精确版本、不装官方 `@llamaindex/huggingface`；安装时可用 `--ignore-scripts` 跳过未使用的 `tree-sitter` 原生构建（仅 `CodeSplitter` 需要）。
+- **全局 Settings 注意**：`CoreSettings.embedModel` 由顶层 `Settings.embedModel` 写入并在子包间共享；`indices` 子包持有私有 `Settings.nodeParser`，所以入库显式调用 `nodeParser.getNodesFromDocuments()` 再 `index.insertNodes()`，不依赖 `VectorStoreIndex.fromDocuments()` 的私有默认 parser。
 
 ## 可切换存储层（新增要求的核心）
 
@@ -116,7 +133,7 @@ data/models/Xenova/bge-small-zh-v1.5/
 
 ## 测试
 
-`__tests__/` 下 7 个测试文件：
+`__tests__/` 下 8 个测试文件：
 
 - `cosine.test.ts` — 手写余弦相似度数值正确性。
 - `chunker.test.ts` — 三种分块策略边界。
@@ -125,6 +142,7 @@ data/models/Xenova/bge-small-zh-v1.5/
 - `store-contract.test.ts` — **VectorStore 契约测试**，同一组用例跑任意实现（SQLite 实现后复用）。
 - `security.test.ts` — SSRF 防护与评估诚实性回归。
 - `onnx.test.ts` — **ONNX provider 契约**（mock 模型验证懒加载单例/CLS+normalize/维度条数校验/缺失报错）+ 1 个真实推理回归（检测到本地模型才跑，验证 512 维与 L2 归一化）。
+- `llamaindex.test.ts` — 三适配层映射、引擎分派与 `ENGINE` 校验 + 1 个真实集成回归（检测到本地模型才跑，验证稳定 chunk ID、RRF 双路排名与 grounded 评估）。
 
 ## Web UI 与桌面壳（Electron）
 
@@ -149,6 +167,8 @@ data/models/Xenova/bge-small-zh-v1.5/
 ```
 src/electron/main.cjs          # Electron 主进程（spawn Bun 后端 + 原生标题栏 + 生命周期）
 src/bun/server.ts              # HTTP API + 静态托管（Web UI 与桌面共用后端）
+src/bun/rag/engine.ts          # engine 分派：llamaindex / handwritten
+src/bun/rag/llamaindex/        # embedding / node-parser / vector-store 适配层 + pipeline
 src/mainview/
 ├── api.ts                     # 前后端通信（同源相对路径 fetch）
 ├── App.tsx / main.tsx / style.css

@@ -10,9 +10,10 @@ import type { AppConfig } from "./types";
 /**
  * 默认配置：应用默认用 onnx 本地语义模型（bge-small-zh-v1.5，512 维）。
  * 模型文件需用户手动放到 data/models/，首次向量化时懒加载；缺失会给出放置提示。
- * 注意：demo.ts 会显式覆盖为 local 以保留"无模型也能跑通原理"的入口。
+ * embedding 只支持 onnx（本地模型）与 cloud / ollama（API），无免模型哈希向量入口。
  */
 export const DEFAULT_CONFIG: AppConfig = {
+  engine: "llamaindex",
   embedding: {
     provider: "onnx",
     model: "Xenova/bge-small-zh-v1.5",
@@ -65,7 +66,14 @@ function merge<T>(base: T, override: Partial<T> | undefined): T {
 function applyEnvOverrides(config: AppConfig): AppConfig {
   const out = structuredClone(config);
   const env = process.env;
-  if (env.EMBEDDING_PROVIDER) out.embedding.provider = env.EMBEDDING_PROVIDER as AppConfig["embedding"]["provider"];
+  if (env.EMBEDDING_PROVIDER) {
+    const p = env.EMBEDDING_PROVIDER;
+    if (p === "onnx" || p === "cloud" || p === "ollama") {
+      out.embedding.provider = p;
+    } else {
+      console.warn(`[config] 忽略非法 EMBEDDING_PROVIDER=${p}，可选：onnx | cloud | ollama`);
+    }
+  }
   if (env.EMBEDDING_MODEL) out.embedding.model = env.EMBEDDING_MODEL;
   if (env.EMBEDDING_DIMENSION) out.embedding.dimension = Number(env.EMBEDDING_DIMENSION);
   if (env.EMBEDDING_BASE_URL) out.embedding.baseUrl = env.EMBEDDING_BASE_URL;
@@ -77,6 +85,13 @@ function applyEnvOverrides(config: AppConfig): AppConfig {
   if (env.LLM_API_KEY) out.llm.apiKey = env.LLM_API_KEY;
 
   if (env.STORE) out.store = env.STORE as AppConfig["store"];
+  if (env.ENGINE) {
+    if (env.ENGINE === "llamaindex" || env.ENGINE === "handwritten") {
+      out.engine = env.ENGINE;
+    } else {
+      console.warn(`[config] 忽略非法 ENGINE=${env.ENGINE}，可选：llamaindex | handwritten`);
+    }
+  }
   return out;
 }
 
@@ -99,9 +114,23 @@ export function readConfigFile(): Partial<AppConfig> {
 function clampPositive(config: AppConfig): AppConfig {
   const size = Math.max(1, Math.floor(config.chunk.size) || DEFAULT_CONFIG.chunk.size);
   const overlap = Math.min(size - 1, Math.max(0, Math.floor(config.chunk.overlap) || 0));
+  const provider =
+    config.embedding.provider === "onnx" ||
+    config.embedding.provider === "cloud" ||
+    config.embedding.provider === "ollama"
+      ? config.embedding.provider
+      : DEFAULT_CONFIG.embedding.provider;
+  if (provider !== config.embedding.provider) {
+    console.warn(`[config] 忽略非法 embedding.provider=${String(config.embedding.provider)}，使用 ${provider}`);
+  }
   return {
     ...config,
-    embedding: { ...config.embedding, dimension: Math.max(1, Math.floor(config.embedding.dimension) || DEFAULT_CONFIG.embedding.dimension) },
+    engine: config.engine === "llamaindex" || config.engine === "handwritten" ? config.engine : DEFAULT_CONFIG.engine,
+    embedding: {
+      ...config.embedding,
+      provider,
+      dimension: Math.max(1, Math.floor(config.embedding.dimension) || DEFAULT_CONFIG.embedding.dimension),
+    },
     chunk: { ...config.chunk, size, overlap },
   };
 }

@@ -75,7 +75,7 @@ export function checkModelFiles(modelId: string, baseDir: string = projectPath(M
         `  缺失文件：${missingCommon.join(", ")}\n` +
         `  ONNX 权重二选一：${CANONICAL_MODEL_FILE} 或 ${FLAT_MODEL_FILE}\n` +
         `  请把模型文件放到上述目录（可从 https://hf-mirror.com/${modelId} 手动下载），` +
-        `或在「设置」里把 embedding provider 切回 local。`,
+        `或在「设置」里把 embedding provider 切到 cloud / ollama API。`,
     );
   }
 
@@ -92,7 +92,7 @@ export function checkModelFiles(modelId: string, baseDir: string = projectPath(M
       `  已有 config.json / tokenizer.json，但 ONNX 权重文件二选一即可：\n` +
       `    A. ${CANONICAL_MODEL_FILE}（transformers.js 标准 q8 布局）\n` +
       `    B. ${FLAT_MODEL_FILE}（部分镜像/转换脚本的扁平文件）\n` +
-      `  可从 https://hf-mirror.com/${modelId} 手动下载，或在「设置」里把 embedding provider 切回 local。`,
+      `  可从 https://hf-mirror.com/${modelId} 手动下载，或在「设置」里把 embedding provider 切到 cloud / ollama API。`,
   );
 }
 

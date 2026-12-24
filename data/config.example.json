@@ -1,4 +1,5 @@
 {
+  "engine": "llamaindex",
   "embedding": {
     "provider": "onnx",
     "model": "Xenova/bge-small-zh-v1.5",

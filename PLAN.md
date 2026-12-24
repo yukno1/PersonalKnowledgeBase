@@ -4,7 +4,11 @@
 >
 > **UI 改造（最近）**：保留 Electron 原生标题栏（含最小化/最大化/关闭按钮），仅去掉 File/Edit/View/Window 默认菜单栏；侧边栏支持按钮折叠/展开；「设置」入口移到底部状态栏左侧；状态栏显示后端连接状态与文档/片段/维度统计（复用 `/api/stats`）。窗口拖动与按钮由系统标题栏提供，无需 preload/IPC。
 >
-> **ONNX 嵌入（最近）**：新增第四种 embedding provider `onnx`（transformers.js + WASM，模型 `Xenova/bge-small-zh-v1.5` / 512 维 / q8），并设为应用默认；模型由用户手动放到 `data/models/`、不联网不打包、缺失时懒加载报错并提示路径。新增「对比实验」页（local vs onnx 双路内存重算召回对比，`compare.ts` + `/api/compare`）。demo 固定用 local 保留开箱即用。用户放入本地模型后已实测真实推理通过（输出 `[2,512]`、L2 范数≈1、语义相似度有效）；代码兼容 `onnx/model_quantized.onnx` 与扁平 `model_qint8.onnx` 两种布局，并修正 v3 的 `device:"auto"` 与小写 `cls` 参数。测试增至 36 个（新增 `onnx.test.ts` 契约测试 + 1 个有模型才跑的真实推理回归）。
+> **ONNX 嵌入（最近）**：新增第四种 embedding provider `onnx`（transformers.js + WASM，模型 `Xenova/bge-small-zh-v1.5` / 512 维 / q8），并设为应用默认；模型由用户手动放到 `data/models/`、不联网不打包、缺失时懒加载报错并提示路径。用户放入本地模型后已实测真实推理通过（输出 `[2,512]`、L2 范数≈1、语义相似度有效）；代码兼容 `onnx/model_quantized.onnx` 与扁平 `model_qint8.onnx` 两种布局，并修正 v3 的 `device:"auto"` 与小写 `cls` 参数。测试增至 36 个（新增 `onnx.test.ts` 契约测试 + 1 个有模型才跑的真实推理回归）。
+>
+> **LlamaIndex 引擎（最新）**：应用默认 `engine=llamaindex`（`llamaindex@0.12.1` 精确锁版），用三个薄适配层（`src/bun/rag/llamaindex/`）把 LlamaIndex `Document`/`NodeParser`/`BaseEmbedding`/`VectorStoreIndex` 接到项目 `VectorStore` 与本地 ONNX；手写 RRF、prompt、LLM、评估与 UI 契约不变。`config.engine=handwritten` 保留原手写主线与全部既有测试作为回退，切换引擎无需重建索引；测试增至 43 个（新增 `llamaindex.test.ts` 适配层单测 + 1 个真实 ONNX 集成回归）。详见 `README.md`「LlamaIndex 编排」一节。
+>
+> **移除无模型入口（最新）**：彻底删除 `local` 哈希向量 provider（`embed/local.ts`、types 联合、Settings 选项与配置校验），embedding 只保留 `onnx` 本地模型与 `cloud`/`ollama` API；整页移除对比实验（`compare.ts`、`Compare.tsx`、`/api/compare`、共享类型与前端入口）。`demo` 不再强制 `local`，改为仅固定 `engine=handwritten`、embedding 沿用当前配置，与 `server` 共用同一向量空间，避免维度互相覆盖。LLM 侧 `extractive` 抽取式回答保留。
 
 ## Context
 
@@ -20,7 +24,7 @@
 
 | 决策点 | 选择 | 理由 |
 |---|---|---|
-| 学习定位 | 原理优先，手写核心环节 | 理解 RAG 本质，不用框架黑盒 |
+| 学习定位 | 原理优先，手写核心环节；默认 LlamaIndex 编排，`handwritten` 可回退 | 理解 RAG 本质；手写 RRF/prompt/评估与 `bun:sqlite` 学习目标完整保留 |
 | 技术栈 | TypeScript + Bun | 用户指定 |
 | 桌面壳 | Electrobun（Bun 主进程 + 系统 WebView） | 标准 Electron 运行时是 Node.js，与 TS+Bun 冲突；Electrobun 真正 TS+Bun 全栈，包体 ~30MB，官方有 React+Tailwind 模板 |
 | UI | React + TailwindCSS | 生态成熟，官方模板支持 |
@@ -34,14 +38,14 @@
 ## 架构总览
 
 ```
-采集 → 处理 → 入库 → 检索 → 生成 → 评估
- fetch   chunk   VectorStore hybrid   LLM   命中率
-+cheerio        (接口)   RRF     prompt  溯源
-                  ├─ Orama（当前）
-                  └─ SQLite（未来手写）
+采集 → 引擎编排 → 入库 → 检索 → 生成 → 评估
+ fetch   llamaindex(默认)  VectorStore hybrid   LLM   命中率
++cheerio / handwritten     (接口)   RRF     prompt  溯源
+                             ├─ Orama（当前）
+                             └─ SQLite（未来手写）
 ```
 
-主进程（Bun）跑 RAG 核心，渲染进程（React）通过 Electrobun 的 RPC 调用；数据流单向，便于逐环节学习与调试。存储层是**唯一可插拔点**：上游 pipeline 只依赖 `VectorStore` 接口，切换实现不改任何上层代码。
+主进程（Bun）跑 RAG 核心，渲染进程（React）通过 HTTP API 调用；数据流单向，便于逐环节学习与调试。存储层是**唯一可插拔点**：引擎与上游 pipeline 只依赖 `VectorStore` 接口，切换实现不改任何上层代码；`engine` 开关可在 LlamaIndex 与手写编排间切换而不重建索引。
 
 ## 项目结构
 

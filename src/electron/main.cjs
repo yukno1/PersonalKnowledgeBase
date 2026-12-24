@@ -14,6 +14,7 @@
 const { app, BrowserWindow, dialog, Menu } = require("electron");
 const { spawn, execSync } = require("node:child_process");
 const http = require("node:http");
+const os = require("node:os");
 const path = require("node:path");
 const fs = require("node:fs");
 
@@ -52,24 +53,43 @@ function probe(url, timeoutMs = 1000) {
   });
 }
 
-/** 解析 bun 可执行命令：Windows 优先取绝对路径 bun.exe（免 shell），否则回退 bun.cmd（需 shell） */
+/**
+ * 解析 bun 可执行文件路径（纯 Node，不调用 where/cmd.exe）。
+ * Windows 下 spawn("bun.cmd", { shell: true }) 会拉起 cmd.exe，
+ * 在受限环境（如安全沙箱）中会被拒绝（EACCES）；直接定位 bun.exe 可完全绕开 shell。
+ */
 function resolveBunCommand() {
   if (process.platform !== "win32") return { cmd: "bun", shell: false };
-  // 优先用 where bun 解析到的绝对路径（通常是 bun.exe，可直接 spawn）
-  try {
-    const found = execSync("where bun", { encoding: "utf8", windowsHide: true }).trim().split(/\r?\n/)[0];
-    if (found && fs.existsSync(found) && /\.exe$/i.test(found)) {
-      return { cmd: found, shell: false };
-    }
-  } catch {
-    /* 忽略，回退到 bun.cmd */
+  const candidates = [];
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (dir) candidates.push(path.join(dir, "bun.exe"));
   }
-  return { cmd: "bun.cmd", shell: true };
+  if (process.env.BUN_INSTALL) {
+    candidates.push(path.join(process.env.BUN_INSTALL, "bin", "bun.exe"));
+  }
+  candidates.push(path.join(os.homedir(), ".bun", "bin", "bun.exe"));
+
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) return { cmd: candidate, shell: false };
+    } catch {
+      /* 不存在则继续找 */
+    }
+  }
+  throw new Error(
+    "未找到 bun.exe。请确认已安装 Bun，且 bun.exe 位于 PATH、BUN_INSTALL\\bin 或 ~/.bun/bin 中。",
+  );
 }
 
 /** 启动 Bun 后端子进程 */
 function spawnServer() {
-  const { cmd, shell } = resolveBunCommand();
+  let cmd, shell;
+  try {
+    ({ cmd, shell } = resolveBunCommand());
+  } catch (err) {
+    showErrorOnce("后端启动失败", err.message);
+    throw err;
+  }
   console.log(`[electron] 启动后端：${cmd} ${SERVER_SCRIPT}`);
   const child = spawn(
     cmd,
