@@ -8,12 +8,14 @@ type EmbeddingProvider = AppConfig["embedding"]["provider"];
 type LlmProvider = AppConfig["llm"]["provider"];
 type Store = AppConfig["store"];
 type ChunkStrategy = AppConfig["chunk"]["strategy"];
+type DocsSyncMode = AppConfig["docs"]["syncMode"];
 
 const ENGINES: readonly Engine[] = ["llamaindex", "handwritten"];
 const EMBEDDING_PROVIDERS: readonly EmbeddingProvider[] = ["onnx", "cloud", "ollama"];
 const LLM_PROVIDERS: readonly LlmProvider[] = ["extractive", "cloud", "ollama"];
 const STORES: readonly Store[] = ["orama", "sqlite"];
 const STRATEGIES: readonly ChunkStrategy[] = ["paragraph", "fixed", "overlap"];
+const SYNC_MODES: readonly DocsSyncMode[] = ["manual", "auto"];
 
 export default function Settings({ onConfigChanged }: { onConfigChanged: () => void }) {
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -106,10 +108,20 @@ export default function Settings({ onConfigChanged }: { onConfigChanged: () => v
               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
             />
           </Field>
+          <Field label="Markdown 保存同步方式（manual / auto）">
+            <Select
+              value={config.docs?.syncMode ?? "manual"}
+              onChange={(v) => patch({ docs: { syncMode: v } })}
+              options={SYNC_MODES}
+            />
+          </Field>
         </div>
 
         <p className="mt-5 text-sm text-slate-600">
           两种 RAG 引擎共用同一份向量索引与手写 RRF 混合检索，切换 engine 无需重建索引；handwritten 为原理学习回退入口。
+        </p>
+        <p className="mt-3 text-sm text-slate-600">
+          Markdown 同步方式：manual 只保存文件，需在「文档」页点「重新入库」才会更新问答；auto 在保存时自动重新分块并向量化（本地 ONNX 模型下会稍慢）。
         </p>
         {onnxHint && (
           <p className="mt-5 text-sm text-emerald-700 bg-emerald-50 rounded-lg px-4 py-3">

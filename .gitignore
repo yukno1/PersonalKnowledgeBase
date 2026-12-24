@@ -38,6 +38,9 @@ data/kb.orama
 data/kb.sqlite
 data/config.json
 
+# 抓取与编辑生成的 Markdown 文档（本地数据，不入库）
+data/docs/
+
 # ONNX 本地模型文件（体积大，用户手动放置，不入库）
 data/models/
 

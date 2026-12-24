@@ -11,7 +11,9 @@ import { createEnginePipeline } from "./rag/engine";
 import type { Pipeline } from "./rag/pipeline";
 import type { AppConfig } from "./rag/types";
 import { projectPath } from "./rag/paths";
+import { createDocsStore, DocsError } from "./rag/docs";
 
+const docs = createDocsStore();
 let config: AppConfig = loadConfig();
 let pipeline: Pipeline = createEnginePipeline(config);
 
@@ -44,6 +46,31 @@ function publicConfig(c: AppConfig): Record<string, unknown> {
 function rebuildPipeline(): void {
   config = loadConfig();
   pipeline = createEnginePipeline(config);
+}
+
+/** 当前向量索引中的文档 ID 集合，用于计算 md 文件的同步状态 */
+async function indexedIds(): Promise<Set<string>> {
+  return new Set((await pipeline.listChunks()).map((c) => c.documentId));
+}
+
+/** 把 md 正文重新分块、向量化并更新索引，成功后回写 syncedHash */
+async function reingestDoc(name: string): Promise<{ name: string; chunks: number; synced: boolean }> {
+  const detail = await docs.read(name);
+  const result = await pipeline.ingestDocument(docs.buildDocument(detail));
+  const updated = await docs.markSynced(name);
+  console.log(`[server] Markdown 重新入库：${name} → ${result.chunks} 块`);
+  return { name: updated.name, chunks: result.chunks, synced: updated.synced };
+}
+
+/** 文档接口参数错误返回 400，其余沿用 500 */
+function docError(err: unknown): Response {
+  if (err instanceof DocsError && err.code === "INVALID_DOC_NAME") {
+    return json({ error: err.message, code: err.code }, 400);
+  }
+  if (err instanceof DocsError && err.code === "DOC_NOT_FOUND") {
+    return json({ error: err.message, code: err.code }, 404);
+  }
+  return error(err);
 }
 
 /** 静态文件服务：优先 dist/，找不到返回 index.html（SPA） */
@@ -145,6 +172,71 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
   if (path === "/api/rebuild" && req.method === "POST") {
     await pipeline.rebuild();
     return json({ ok: true });
+  }
+
+  // /api/docs —— Markdown 文档列表、读取、保存、新建、删除、重新入库
+  if (path === "/api/docs" || path.startsWith("/api/docs/")) {
+    try {
+      if (path === "/api/docs" && req.method === "GET") {
+        return json(await docs.list(await indexedIds()));
+      }
+
+      if (path === "/api/docs" && req.method === "POST") {
+        const body = (await req.json()) as { title?: string; content?: string };
+        const content = typeof body.content === "string" ? body.content : "";
+        const created = await docs.write({ title: body.title, content });
+        if (config.docs.syncMode === "auto" && content.trim()) {
+          await reingestDoc(created.name);
+        }
+        return json(await docs.read(created.name, await indexedIds()));
+      }
+
+      if (path.startsWith("/api/docs/")) {
+        let parts: string[];
+        try {
+          parts = path.slice("/api/docs/".length).split("/").map(decodeURIComponent);
+        } catch {
+          return json({ error: "非法文件名", code: "INVALID_DOC_NAME" }, 400);
+        }
+        const name = parts[0];
+        if (!name) return json({ error: "缺少文件名", code: "INVALID_DOC_NAME" }, 400);
+
+        if (parts.length === 2 && parts[1] === "reingest" && req.method === "POST") {
+          return json(await reingestDoc(name));
+        }
+
+        if (parts.length === 1 && req.method === "GET") {
+          return json(await docs.read(name, await indexedIds()));
+        }
+
+        if (parts.length === 1 && req.method === "PUT") {
+          const body = (await req.json()) as { title?: string; content?: string };
+          if (typeof body.content !== "string") return json({ error: "缺少正文 content" }, 400);
+          await docs.write({ name, title: body.title, content: body.content });
+          if (config.docs.syncMode === "auto") {
+            // 保存已落盘；同步失败时保留文件并明确告知，用户可稍后点「重新入库」
+            try {
+              await reingestDoc(name);
+            } catch (syncErr) {
+              console.error(`[server] 自动同步失败：${name}`, syncErr);
+              return json(
+                { error: `文件已保存，但自动同步索引失败：${syncErr instanceof Error ? syncErr.message : String(syncErr)}`, saved: true },
+                500,
+              );
+            }
+          }
+          return json(await docs.read(name, await indexedIds()));
+        }
+
+        if (parts.length === 1 && req.method === "DELETE") {
+          const meta = await docs.delete(name);
+          await pipeline.deleteDocument(meta.id);
+          return json({ ok: true });
+        }
+      }
+    } catch (err) {
+      return docError(err);
+    }
   }
 
   // 非 API 路径走静态文件

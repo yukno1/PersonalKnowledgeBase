@@ -11,7 +11,7 @@
  * 注意：本文件用 CommonJS（.cjs），因为 package.json 是 type: module，
  * 而 Electron 主进程对 CJS 支持最稳，且无需编译。
  */
-const { app, BrowserWindow, dialog, Menu } = require("electron");
+const { app, BrowserWindow, dialog, Menu, nativeTheme } = require("electron");
 const { spawn, execSync } = require("node:child_process");
 const http = require("node:http");
 const os = require("node:os");
@@ -159,7 +159,15 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: "RAG 学习工作台",
-    // 保留原生标题栏：最小化/最大化/关闭按钮由系统标题栏提供，无需自定义 IPC
+    // 深色覆盖标题栏：与侧边栏同色无缝衔接，彻底消除抬头与侧边栏之间的分界线；
+    // 最小化/最大化/关闭按钮仍由系统标题栏覆盖层提供，无需自定义 IPC
+    titleBarStyle: "hidden",
+    titleBarOverlay: {
+      color: "#202020",
+      symbolColor: "#e5e7eb",
+      height: 32,
+    },
+    backgroundColor: "#202020",
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -215,6 +223,7 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    nativeTheme.themeSource = "dark"; // 系统主题深色，与深色标题栏覆盖层及侧边栏保持一致
     Menu.setApplicationMenu(null); // 仅去掉 File/Edit/View/Window 菜单栏，保留原生标题栏
     bootstrap();
   });

@@ -39,6 +39,9 @@ export const DEFAULT_CONFIG: AppConfig = {
     rrfK: 60,
     minScore: 0.0,
   },
+  docs: {
+    syncMode: "manual",
+  },
 };
 
 /** 深度合并：用默认值补齐用户配置里缺失的字段 */
@@ -126,6 +129,9 @@ function clampPositive(config: AppConfig): AppConfig {
   return {
     ...config,
     engine: config.engine === "llamaindex" || config.engine === "handwritten" ? config.engine : DEFAULT_CONFIG.engine,
+    docs: {
+      syncMode: config.docs?.syncMode === "auto" ? "auto" : "manual",
+    },
     embedding: {
       ...config.embedding,
       provider,

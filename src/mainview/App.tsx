@@ -1,25 +1,30 @@
 import { useEffect, useState } from "react";
 import UrlIngest from "./components/UrlIngest";
 import KnowledgeBase from "./components/KnowledgeBase";
+import DocsPanel from "./components/DocsPanel";
 import Chat from "./components/Chat";
 import EvalPanel from "./components/EvalPanel";
 import Settings from "./components/Settings";
 import { api } from "./api";
 import type { AnswerWithSources, StoreStats } from "../shared/types";
 
-type Tab = "ingest" | "kb" | "chat" | "eval" | "settings";
+type Tab = "ingest" | "kb" | "docs" | "chat" | "eval" | "settings";
 
-// 「设置」入口已移到底部状态栏，侧边栏只保留功能导航
-const TABS: Array<{ id: Exclude<Tab, "settings">; label: string; icon: string }> = [
+// 「设置」固定在侧边栏底部，底部状态栏只属于右侧主区域
+const TABS: Array<{
+  id: Exclude<Tab, "settings">;
+  label: string;
+  icon: string;
+}> = [
   { id: "ingest", label: "抓取入库", icon: "⬇" },
   { id: "kb", label: "知识库", icon: "▤" },
+  { id: "docs", label: "文档", icon: "✎" },
   { id: "chat", label: "问答", icon: "✦" },
   { id: "eval", label: "评估", icon: "◎" },
 ];
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("chat");
-  const [collapsed, setCollapsed] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [lastEval, setLastEval] = useState<AnswerWithSources | null>(null);
   const [stats, setStats] = useState<StoreStats | null>(null);
@@ -31,7 +36,8 @@ export default function App() {
   useEffect(() => {
     let alive = true;
     const load = () => {
-      api.stats()
+      api
+        .stats()
         .then((s) => {
           if (!alive) return;
           setStats(s);
@@ -51,98 +57,78 @@ export default function App() {
 
   return (
     <div className="h-screen flex flex-col">
-      {/* 上部：侧边栏 + 主内容（原生标题栏由 Electron 提供，不属于页面） */}
-      <div className="flex-1 flex min-h-0">
-        {/* 侧边栏：可折叠切换宽度 */}
-        <aside
-          className={`${
-            collapsed ? "w-16" : "w-56"
-          } shrink-0 bg-slate-900 text-slate-200 flex flex-col transition-[width] duration-200`}
-        >
-          <div
-            className={`${
-              collapsed ? "px-2 py-5 justify-center" : "px-5 py-6 justify-between"
-            } border-b border-slate-800 flex items-center`}
-          >
-            {collapsed ? (
-              <button
-                onClick={() => setCollapsed((c) => !c)}
-                title="展开侧边栏"
-                className="text-slate-300 hover:text-white hover:bg-slate-800 rounded px-2 py-1 text-lg"
-              >
-                »
-              </button>
-            ) : (
-              <>
-                <div>
-                  <div className="text-lg font-bold text-white">RAG 学习工作台</div>
-                  <div className="text-xs text-slate-400 mt-1">手写链路 · 原理优先</div>
-                </div>
-                <button
-                  onClick={() => setCollapsed((c) => !c)}
-                  title="折叠侧边栏"
-                  className="text-slate-400 hover:text-white hover:bg-slate-800 rounded px-2 py-1 text-sm"
-                >
-                  «
-                </button>
-              </>
-            )}
-          </div>
-          <nav className="flex-1 p-3 space-y-1">
+      {/* 深色抬头：与侧边栏同色无缝衔接，右侧系统窗口按钮由 Electron titleBarOverlay 绘制 */}
+      <header className="h-8 shrink-0 bg-[#202020] text-slate-200 flex items-center px-3 text-xs select-none">
+        RAG 学习工作台
+      </header>
+
+      <div className="flex-1 min-h-0 flex">
+        {/* 左侧固定窄栏：深色与抬头同色，图标在上、文字在下，设置仅图标固定在底部 */}
+        <aside className="w-14 shrink-0 bg-[#202020] text-slate-400 flex flex-col">
+          <nav className="flex-1 p-1.5 space-y-2">
             {TABS.map((t) => (
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                title={collapsed ? t.label : undefined}
-                className={`w-full flex items-center ${
-                  collapsed ? "justify-center" : "gap-3"
-                } px-3 py-2.5 rounded-lg text-sm text-left transition-colors ${
-                  tab === t.id ? "bg-indigo-600 text-white" : "hover:bg-slate-800"
+                title={t.label}
+                className={`w-full flex flex-col items-center gap-1 px-1 py-2 rounded-lg transition-colors ${
+                  tab === t.id
+                    ? "bg-indigo-500/25 text-indigo-300"
+                    : "text-slate-400 hover:bg-white/10 hover:text-white"
                 }`}
               >
-                <span className="text-base w-5 text-center">{t.icon}</span>
-                {!collapsed && t.label}
+                <span className="text-lg leading-none">{t.icon}</span>
+                <span className="text-[10px] leading-tight whitespace-nowrap">
+                  {t.label}
+                </span>
               </button>
             ))}
           </nav>
+
+          <div className="p-1.5">
+            <button
+              onClick={() => setTab("settings")}
+              title="设置"
+              className={`w-full flex items-center justify-center px-1 py-2 rounded-lg transition-colors ${
+                tab === "settings"
+                  ? "bg-indigo-500/25 text-indigo-300"
+                  : "text-slate-400 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <span className="text-lg leading-none">⚙</span>
+            </button>
+          </div>
         </aside>
 
-        {/* 主内容 */}
-        <main className="flex-1 min-w-0 p-8 overflow-auto">
-          <div className="max-w-4xl mx-auto">
-            {tab === "ingest" && <UrlIngest onIngested={refresh} />}
-            {tab === "kb" && <KnowledgeBase refreshKey={refreshKey} onChanged={refresh} />}
-            {tab === "chat" && <Chat onEval={(e) => setLastEval(e)} />}
-            {tab === "eval" && <EvalPanel lastEval={lastEval} />}
-            {tab === "settings" && <Settings onConfigChanged={refresh} />}
-          </div>
-        </main>
-      </div>
+        {/* 右侧：主内容 + 仅属于主区域底部的状态栏（同白色） */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          <main className="flex-1 min-h-0 p-8 overflow-auto bg-white">
+            <div className="max-w-4xl mx-auto">
+              {tab === "ingest" && <UrlIngest onIngested={refresh} />}
+              {tab === "kb" && (
+                <KnowledgeBase refreshKey={refreshKey} onChanged={refresh} />
+              )}
+              {tab === "docs" && <DocsPanel refreshKey={refreshKey} onChanged={refresh} />}
+              {tab === "chat" && <Chat onEval={(e) => setLastEval(e)} />}
+              {tab === "eval" && <EvalPanel lastEval={lastEval} />}
+              {tab === "settings" && <Settings onConfigChanged={refresh} />}
+            </div>
+          </main>
 
-      {/* 底部状态栏：设置入口 + 连接状态 + 知识库统计 */}
-      <footer className="h-9 shrink-0 bg-slate-900 text-slate-400 flex items-center justify-between px-3 text-xs border-t border-slate-800">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setTab("settings")}
-            title="设置"
-            className={`flex items-center gap-1 rounded px-2 py-1 transition-colors ${
-              tab === "settings" ? "bg-indigo-600 text-white" : "hover:bg-slate-800 hover:text-white"
-            }`}
-          >
-            <span className="text-sm">⚙</span>
-            设置
-          </button>
-          <span className="flex items-center gap-1.5">
-            <span className={`w-2 h-2 rounded-full ${connected ? "bg-emerald-500" : "bg-slate-500"}`} />
-            {connected ? "已连接" : "未连接"}
-          </span>
+          <footer className="h-9 shrink-0 bg-white text-slate-500 flex items-center justify-between px-4 text-xs border-t border-slate-200">
+            <span className="flex items-center gap-1.5">
+              <span
+                className={`w-2 h-2 rounded-full ${connected ? "bg-emerald-500" : "bg-slate-500"}`}
+              />
+              {connected ? "已连接" : "未连接"}
+            </span>
+            <span>
+              文档 {stats?.documents ?? "—"} · 片段 {stats?.chunks ?? "—"} · 维度{" "}
+              {stats?.dimension ?? "—"}
+            </span>
+          </footer>
         </div>
-        <div className="flex items-center gap-4">
-          <span>
-            文档 {stats?.documents ?? "—"} · 片段 {stats?.chunks ?? "—"} · 维度 {stats?.dimension ?? "—"}
-          </span>
-        </div>
-      </footer>
+      </div>
     </div>
   );
 }

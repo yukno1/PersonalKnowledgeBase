@@ -3,7 +3,7 @@
  * 将来套 Electrobun 桌面壳时，只需把这里的 fetch 换成 RPC 调用，
  * 组件代码无需改动。
  */
-import type { AnswerWithSources, AppConfig, Chunk, StoreStats } from "../shared/types";
+import type { AnswerWithSources, AppConfig, Chunk, DocDetail, DocMeta, StoreStats } from "../shared/types";
 
 const BASE = ""; // 同源
 
@@ -25,7 +25,7 @@ export const api = {
   chunks: (documentId?: string) =>
     request<Chunk[]>(`/api/chunks${documentId ? `?documentId=${encodeURIComponent(documentId)}` : ""}`),
   ingest: (url: string) =>
-    request<{ title: string; chunks: number }>("/api/ingest", {
+    request<{ title: string; chunks: number; docFile?: string }>("/api/ingest", {
       method: "POST",
       body: JSON.stringify({ url }),
     }),
@@ -39,4 +39,23 @@ export const api = {
       method: "DELETE",
     }),
   rebuild: () => request<{ ok: boolean }>("/api/rebuild", { method: "POST" }),
+  docs: () => request<DocMeta[]>("/api/docs"),
+  doc: (name: string) => request<DocDetail>(`/api/docs/${encodeURIComponent(name)}`),
+  createDoc: (title?: string) =>
+    request<DocDetail>("/api/docs", {
+      method: "POST",
+      body: JSON.stringify({ title, content: "" }),
+    }),
+  saveDoc: (name: string, content: string, title?: string) =>
+    request<DocDetail>(`/api/docs/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      body: JSON.stringify({ content, ...(title !== undefined ? { title } : {}) }),
+    }),
+  deleteDoc: (name: string) =>
+    request<{ ok: boolean }>(`/api/docs/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  reingestDoc: (name: string) =>
+    request<{ name: string; chunks: number; synced: boolean }>(
+      `/api/docs/${encodeURIComponent(name)}/reingest`,
+      { method: "POST" },
+    ),
 };

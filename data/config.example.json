@@ -24,5 +24,8 @@
     "candidateK": 20,
     "rrfK": 60,
     "minScore": 0
+  },
+  "docs": {
+    "syncMode": "manual"
   }
 }

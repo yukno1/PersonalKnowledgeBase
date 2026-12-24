@@ -14,8 +14,9 @@
 import { Document as LiDocument, Settings, VectorStoreIndex } from "llamaindex";
 import type { AppConfig, ChatMessage, Document, StoreStats, VectorStore } from "../types";
 import type { Pipeline } from "../pipeline";
-import { fetchHtml } from "../ingest/fetcher";
-import { htmlToDocument } from "../ingest/extract";
+import { fetchHtml, makeDocumentStub } from "../ingest/fetcher";
+import { extractWithMarkdown } from "../ingest/extract";
+import { createDocsStore } from "../docs";
 import { createStore } from "../store/provider";
 import { createHybridRetriever } from "../retrieve/hybrid";
 import { createLLMProvider } from "../generate/llm";
@@ -31,6 +32,7 @@ export interface LlamaIndexPipelineDeps {
 }
 
 export function createLlamaIndexPipeline(config: AppConfig, deps: LlamaIndexPipelineDeps = {}): Pipeline {
+  const docs = createDocsStore();
   const store = deps.store ?? createStore(config);
   const embedModel = new OnnxEmbeddingAdapter(config);
   const nodeParser = new HandwrittenChunkNodeParser(config.chunk);
@@ -73,11 +75,15 @@ export function createLlamaIndexPipeline(config: AppConfig, deps: LlamaIndexPipe
     async ingestUrl(url) {
       console.log(`[llamaindex] 抓取：${url}`);
       const { html, finalUrl } = await fetchHtml(url);
-      const doc = htmlToDocument(html, finalUrl);
+      const { title, content, markdown } = extractWithMarkdown(html, finalUrl);
+      const doc = makeDocumentStub(finalUrl, title, content);
       if (!doc.content || doc.content.length < 50) {
         throw new Error(`[llamaindex] 正文过短（${doc.content.length}字），可能抓取失败或页面无正文`);
       }
-      return ingestDocument(doc);
+      const result = await ingestDocument(doc);
+      const saved = await docs.saveScraped(doc, markdown);
+      console.log(`[llamaindex] Markdown 已落盘：${saved.name}`);
+      return { ...result, docFile: saved.name };
     },
 
     ingestDocument,

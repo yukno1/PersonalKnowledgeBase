@@ -12,4 +12,7 @@ export type {
   AnswerWithSources,
   StoreStats,
   AppConfig,
+  DocsSyncMode,
+  DocMeta,
+  DocDetail,
 } from "../bun/rag/types";

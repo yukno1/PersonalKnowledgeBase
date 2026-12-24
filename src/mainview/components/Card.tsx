@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** 通用卡片容器，五个组件共享，保持视觉一致 */
+/** 通用卡片容器，各视图共享，保持视觉一致 */
 export default function Card({
   title,
   subtitle,

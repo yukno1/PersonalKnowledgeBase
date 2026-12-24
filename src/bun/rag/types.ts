@@ -126,6 +126,32 @@ export interface EmbeddingProvider {
   embed(texts: string[]): Promise<number[][]>;
 }
 
+/** Markdown 文档保存后与 RAG 索引的同步方式 */
+export type DocsSyncMode = "manual" | "auto";
+
+/** data/docs/ 下 .md 文件的列表元信息 */
+export interface DocMeta {
+  /** 文件名（不含路径），形如 <documentId>-<安全标题>.md */
+  name: string;
+  /** front matter 中的文档 ID，与 kb.orama 的 documentId 对应 */
+  id: string;
+  title: string;
+  /** 抓取来源 URL；UI 新建的本地文档为空字符串 */
+  url: string;
+  fetchedAt: string;
+  /** 文件最后修改时间（ISO） */
+  updatedAt: string;
+  /** 文件字节数 */
+  size: number;
+  /** 索引中存在该文档，且 front matter 的 syncedHash 与当前正文一致 */
+  synced: boolean;
+}
+
+/** Markdown 文档详情：content 为不含 front matter 的正文 */
+export interface DocDetail extends DocMeta {
+  content: string;
+}
+
 /** 对话消息（OpenAI 兼容格式） */
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -174,5 +200,9 @@ export interface AppConfig {
     candidateK: number;   // 每路召回的候选数（RRF 输入）
     rrfK: number;         // RRF 常数，通常 60
     minScore: number;     // 归一化向量相似度下限
+  };
+  /** Markdown 文档编辑保存与 RAG 索引的同步策略 */
+  docs: {
+    syncMode: DocsSyncMode;
   };
 }

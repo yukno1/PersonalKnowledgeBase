@@ -15,7 +15,10 @@ export default function UrlIngest({ onIngested }: { onIngested: () => void }) {
     setError(null);
     try {
       const res = await api.ingest(url.trim());
-      setResult(`入库成功：《${res.title}》— ${res.chunks} 个片段`);
+      setResult(
+        `入库成功：《${res.title}》— ${res.chunks} 个片段` +
+          (res.docFile ? `；Markdown 已保存到 data/docs/${res.docFile}` : ""),
+      );
       onIngested();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

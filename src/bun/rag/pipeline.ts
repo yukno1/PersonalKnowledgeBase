@@ -16,8 +16,9 @@ import type {
   StoreStats,
   ChatMessage,
 } from "./types";
-import { fetchHtml } from "./ingest/fetcher";
-import { htmlToDocument } from "./ingest/extract";
+import { fetchHtml, makeDocumentStub } from "./ingest/fetcher";
+import { extractWithMarkdown } from "./ingest/extract";
+import { createDocsStore } from "./docs";
 import { chunkDocument } from "./chunk/chunker";
 import { createEmbeddingProvider } from "./embed/provider";
 import { createStore } from "./store/provider";
@@ -27,8 +28,8 @@ import { buildMessages, buildContext } from "./generate/prompt";
 import { evaluateAnswer } from "./evaluate/evaluate";
 
 export interface Pipeline {
-  /** 抓取一个 URL，分块入库，返回入库统计 */
-  ingestUrl(url: string): Promise<{ document: Document; chunks: number }>;
+  /** 抓取一个 URL，分块入库并落盘 Markdown，返回入库统计 */
+  ingestUrl(url: string): Promise<{ document: Document; chunks: number; docFile?: string }>;
   /** 直接入库一个已提取的文档（便于本地文件/测试） */
   ingestDocument(doc: Document): Promise<{ document: Document; chunks: number }>;
   /** 问答：返回带来源与评估的答案 */
@@ -46,6 +47,7 @@ export interface Pipeline {
 }
 
 export function createPipeline(config: AppConfig): Pipeline {
+  const docs = createDocsStore();
   const embedder = createEmbeddingProvider(config);
   const store = createStore(config);
   const retriever = createHybridRetriever(store, config);
@@ -75,11 +77,15 @@ export function createPipeline(config: AppConfig): Pipeline {
     async ingestUrl(url) {
       console.log(`[pipeline] 抓取：${url}`);
       const { html, finalUrl } = await fetchHtml(url);
-      const doc = htmlToDocument(html, finalUrl);
+      const { title, content, markdown } = extractWithMarkdown(html, finalUrl);
+      const doc = makeDocumentStub(finalUrl, title, content);
       if (!doc.content || doc.content.length < 50) {
         throw new Error(`[pipeline] 正文过短（${doc.content.length}字），可能抓取失败或页面无正文`);
       }
-      return ingestChunks(doc);
+      const result = await ingestChunks(doc);
+      const saved = await docs.saveScraped(doc, markdown);
+      console.log(`[pipeline] Markdown 已落盘：${saved.name}`);
+      return { ...result, docFile: saved.name };
     },
 
     async ingestDocument(doc) {
