@@ -28,7 +28,6 @@ import {
   DialogTitle,
 } from "@/mainview/components/ui/dialog";
 import { Input } from "@/mainview/components/ui/input";
-import { cn } from "@/mainview/lib/utils";
 import type { Chunk, KnowledgeBaseInfo, StoreStats } from "../../shared/types";
 import { api } from "../api";
 import DocsBody from "./docs/DocsBody";
@@ -159,193 +158,160 @@ export default function KnowledgeBase({
   }
 
   return (
-    <div className="h-full flex flex-col">
-      {/* 侧边栏顶部的书签式卡片标签：选中项与下方侧边栏同底色、无底边框，形成融合效果 */}
-      <div className="h-9 shrink-0 w-60 flex items-end gap-1 px-2 border-r border-border">
-        <button
-          type="button"
-          onClick={() => onViewChange("overview")}
-          className={cn(
-            "h-8 flex-1 rounded-t-lg border border-border text-xs font-medium transition-colors",
-            view === "overview"
-              ? "relative z-10 -mb-px border-b-0 bg-muted/40 text-foreground"
-              : "bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
-          )}
-        >
-          知识库
-        </button>
-        <button
-          type="button"
-          disabled={!kb}
-          onClick={() => onViewChange("docs")}
-          className={cn(
-            "h-8 flex-1 rounded-t-lg border border-border text-xs font-medium transition-colors",
-            view === "docs"
-              ? "relative z-10 -mb-px border-b-0 bg-muted/40 text-foreground"
-              : "bg-background text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50",
-          )}
-        >
-          文档
-        </button>
-      </div>
+    <div className="h-full flex">
+      <KbSidebar
+        kbs={kbs}
+        kb={kb}
+        onKbSelect={(name) => {
+          onKbChange(name);
+          onViewChange("overview");
+        }}
+        view={view}
+        onViewChange={onViewChange}
+        onKbCreate={() => {
+          setCreateName("");
+          setCreateError(null);
+          setCreateOpen(true);
+        }}
+        onKbRename={() => {
+          setRenameName(kb);
+          setRenameError(null);
+          setRenameOpen(true);
+        }}
+        onKbDelete={() => {
+          setDeleteError(null);
+          setDeleteOpen(true);
+        }}
+        docsSidebar={<DocsSidebar {...docs.sidebar} />}
+      />
 
-      <div className="flex-1 min-h-0 flex">
-        <KbSidebar
-          kbs={kbs}
-          kb={kb}
-          onKbSelect={(name) => {
-            onKbChange(name);
-            onViewChange("overview");
-          }}
-          view={view}
-          onKbCreate={() => {
-            setCreateName("");
-            setCreateError(null);
-            setCreateOpen(true);
-          }}
-          onKbRename={() => {
-            setRenameName(kb);
-            setRenameError(null);
-            setRenameOpen(true);
-          }}
-          onKbDelete={() => {
-            setDeleteError(null);
-            setDeleteOpen(true);
-          }}
-          docsSidebar={<DocsSidebar {...docs.sidebar} />}
-        />
+      <div className="flex-1 min-w-0 flex flex-col">
+        {view === "docs" ? (
+          <div className="flex-1 min-h-0 flex flex-col">
+            <DocsToolbar
+              detail={docs.editor.detail}
+              busy={docs.editor.busy}
+              saving={docs.editor.saving}
+              dirty={docs.editor.dirty}
+              requestDelete={docs.editor.requestDelete}
+              viewMode={docs.editor.viewMode}
+              setViewMode={docs.editor.setViewMode}
+              handleReingest={docs.editor.handleReingest}
+            />
+            <DocsBody
+              detail={docs.editor.detail}
+              viewMode={docs.editor.viewMode}
+              titleDraft={docs.editor.titleDraft}
+              setTitleDraft={docs.editor.setTitleDraft}
+              setDraft={docs.editor.setDraft}
+              syncMode={docs.editor.syncMode}
+              dirty={docs.editor.dirty}
+              previewBody={docs.editor.previewBody}
+              draft={docs.editor.draft}
+              onBlurSave={docs.editor.onBlurSave}
+              handleCreate={docs.editor.handleCreate}
+              busy={docs.editor.busy}
+            />
+            <DocsDialogs {...docs.dialogs} />
+          </div>
+        ) : (
+          <div className="flex-1 min-w-0 py-8 pr-8 pl-10 overflow-auto">
+            <div className="max-w-4xl mx-auto space-y-6">
+              {error && (
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
 
-        <div className="flex-1 min-w-0 flex flex-col">
-          {view === "docs" ? (
-            <div className="flex-1 min-h-0 flex flex-col">
-              <DocsToolbar
-                detail={docs.editor.detail}
-                busy={docs.editor.busy}
-                saving={docs.editor.saving}
-                dirty={docs.editor.dirty}
-                requestDelete={docs.editor.requestDelete}
-                viewMode={docs.editor.viewMode}
-                setViewMode={docs.editor.setViewMode}
-                handleReingest={docs.editor.handleReingest}
-              />
-              <DocsBody
-                detail={docs.editor.detail}
-                viewMode={docs.editor.viewMode}
-                titleDraft={docs.editor.titleDraft}
-                setTitleDraft={docs.editor.setTitleDraft}
-                setDraft={docs.editor.setDraft}
-                syncMode={docs.editor.syncMode}
-                dirty={docs.editor.dirty}
-                previewBody={docs.editor.previewBody}
-                draft={docs.editor.draft}
-                onBlurSave={docs.editor.onBlurSave}
-                handleCreate={docs.editor.handleCreate}
-                busy={docs.editor.busy}
-              />
-              <DocsDialogs {...docs.dialogs} />
-            </div>
-          ) : (
-            <div className="flex-1 min-w-0 p-8 overflow-auto">
-              <div className="max-w-4xl mx-auto space-y-6">
-                {error && (
-                  <Alert variant="destructive">
-                    <AlertDescription>{error}</AlertDescription>
-                  </Alert>
-                )}
-
-                {kbs.length === 0 ? (
+              {kbs.length === 0 ? (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>还没有知识库</CardTitle>
+                    <CardDescription>
+                      点击左侧「新建知识库」创建第一个知识库，每个知识库对应
+                      data/kbs/ 下的一个独立文件夹。
+                    </CardDescription>
+                  </CardHeader>
+                </Card>
+              ) : (
+                <>
                   <Card>
                     <CardHeader>
-                      <CardTitle>还没有知识库</CardTitle>
+                      <CardTitle>知识库概览</CardTitle>
                       <CardDescription>
-                        点击左侧「新建知识库」创建第一个知识库，每个知识库对应
-                        data/kbs/ 下的一个独立文件夹。
+                        当前知识库「{kb}」的索引统计信息（data/kbs/{kb}
+                        /kb.orama）
                       </CardDescription>
                     </CardHeader>
+                    <CardContent>
+                      <div className="grid grid-cols-3 gap-4">
+                        <Stat label="文档数" value={stats?.documents ?? "—"} />
+                        <Stat label="片段数" value={stats?.chunks ?? "—"} />
+                        <Stat
+                          label="向量维度"
+                          value={stats?.dimension ?? "—"}
+                        />
+                      </div>
+                      <Button
+                        variant="outline"
+                        onClick={() => setRebuildOpen(true)}
+                        className="mt-5 text-destructive hover:text-destructive"
+                      >
+                        <Trash2 />
+                        清空索引
+                      </Button>
+                    </CardContent>
                   </Card>
-                ) : (
-                  <>
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>知识库概览</CardTitle>
-                        <CardDescription>
-                          当前知识库「{kb}」的索引统计信息（data/kbs/{kb}
-                          /kb.orama）
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="grid grid-cols-3 gap-4">
-                          <Stat
-                            label="文档数"
-                            value={stats?.documents ?? "—"}
-                          />
-                          <Stat label="片段数" value={stats?.chunks ?? "—"} />
-                          <Stat
-                            label="向量维度"
-                            value={stats?.dimension ?? "—"}
-                          />
-                        </div>
-                        <Button
-                          variant="outline"
-                          onClick={() => setRebuildOpen(true)}
-                          className="mt-5 text-destructive hover:text-destructive"
-                        >
-                          <Trash2 />
-                          清空索引
-                        </Button>
-                      </CardContent>
-                    </Card>
 
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>已入库片段</CardTitle>
-                        <CardDescription>
-                          浏览分块结果，理解文本是怎么被切分的
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent>
-                        {chunks.length === 0 ? (
-                          <p className="text-sm text-muted-foreground">
-                            知识库为空，请先在「抓取」或左侧「文档」中添加内容。
-                          </p>
-                        ) : (
-                          <ul className="space-y-3">
-                            {chunks.map((c) => (
-                              <li
-                                key={c.id}
-                                className="border border-border rounded-lg p-4"
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>已入库片段</CardTitle>
+                      <CardDescription>
+                        浏览分块结果，理解文本是怎么被切分的
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      {chunks.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                          知识库为空，请先在「抓取」或左侧「文档」中添加内容。
+                        </p>
+                      ) : (
+                        <ul className="space-y-3">
+                          {chunks.map((c) => (
+                            <li
+                              key={c.id}
+                              className="border border-border rounded-lg p-4"
+                            >
+                              <div className="flex justify-between items-center text-xs text-muted-foreground mb-2">
+                                <span className="font-medium text-foreground">
+                                  {c.title}
+                                </span>
+                                <span>
+                                  #{c.index} · {c.text.length} 字
+                                </span>
+                              </div>
+                              <p className="text-sm text-foreground/80 whitespace-pre-wrap line-clamp-3">
+                                {c.text}
+                              </p>
+                              <a
+                                href={c.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-xs text-primary hover:underline mt-2 inline-block"
                               >
-                                <div className="flex justify-between items-center text-xs text-muted-foreground mb-2">
-                                  <span className="font-medium text-foreground">
-                                    {c.title}
-                                  </span>
-                                  <span>
-                                    #{c.index} · {c.text.length} 字
-                                  </span>
-                                </div>
-                                <p className="text-sm text-foreground/80 whitespace-pre-wrap line-clamp-3">
-                                  {c.text}
-                                </p>
-                                <a
-                                  href={c.url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="text-xs text-primary hover:underline mt-2 inline-block"
-                                >
-                                  {c.url}
-                                </a>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </CardContent>
-                    </Card>
-                  </>
-                )}
-              </div>
+                                {c.url}
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </CardContent>
+                  </Card>
+                </>
+              )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

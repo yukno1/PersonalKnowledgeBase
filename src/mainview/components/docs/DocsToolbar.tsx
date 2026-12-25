@@ -30,7 +30,7 @@ export default function DocsToolbar({
   handleReingest,
 }: DocsToolbarProps) {
   return (
-    <div className="h-11 shrink-0 px-4 flex items-center justify-between border-b border-border">
+    <div className="h-11 shrink-0 pl-10 pr-4 flex items-center justify-between border-b border-border">
       <div className="flex items-center gap-2 min-w-0">
         {detail && (
           <Button

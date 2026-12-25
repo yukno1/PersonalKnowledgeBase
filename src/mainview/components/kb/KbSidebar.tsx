@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Database, Pencil, Plus, Trash2 } from "lucide-react";
+import { Database, FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/mainview/components/ui/button";
 import { ScrollArea } from "@/mainview/components/ui/scroll-area";
 import {
@@ -18,6 +18,7 @@ export default function KbSidebar({
   kb,
   onKbSelect,
   view,
+  onViewChange,
   onKbCreate,
   onKbRename,
   onKbDelete,
@@ -27,13 +28,14 @@ export default function KbSidebar({
   kb: string;
   onKbSelect: (name: string) => void;
   view: KbView;
+  onViewChange: (view: KbView) => void;
   onKbCreate: () => void;
   onKbRename: () => void;
   onKbDelete: () => void;
   docsSidebar: ReactNode;
 }) {
   return (
-    <div className="w-60 shrink-0 border-t border-r border-border bg-muted/40 flex flex-col">
+    <div className="relative w-60 shrink-0 bg-[var(--sidebar-bg)] border-r border-border flex flex-col">
       {view === "overview" ? (
         <div className="flex-1 min-h-0 flex flex-col">
           <div className="h-11 shrink-0 px-2.5 flex items-center justify-end">
@@ -106,6 +108,47 @@ export default function KbSidebar({
       ) : (
         <div className="flex-1 min-h-0">{docsSidebar}</div>
       )}
+
+      {/* 贴着侧边栏右缘的纵向书签条：左侧无边框与侧边栏连成一体，选中项更宽更亮 */}
+      <div className="absolute left-full top-3 z-20 flex flex-col items-start">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="知识库"
+              onClick={() => onViewChange("overview")}
+              className={cn(
+                "-ml-px h-9 flex items-center justify-center rounded-r-[7px] border-y border-r border-l-0 border-border transition-colors",
+                view === "overview"
+                  ? "w-8 bg-[var(--sidebar-bg)] text-foreground"
+                  : "w-6 bg-muted text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+              )}
+            >
+              <Database className="size-4" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right">知识库</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="文档"
+              disabled={!kb}
+              onClick={() => onViewChange("docs")}
+              className={cn(
+                "-ml-px -mt-px h-9 flex items-center justify-center rounded-r-[7px] border-y border-r border-l-0 border-border transition-colors",
+                view === "docs"
+                  ? "w-8 bg-[var(--sidebar-bg)] text-foreground"
+                  : "w-6 bg-muted text-muted-foreground hover:bg-muted/60 hover:text-foreground disabled:opacity-50",
+              )}
+            >
+              <FileText className="size-4" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right">文档</TooltipContent>
+        </Tooltip>
+      </div>
     </div>
   );
 }
