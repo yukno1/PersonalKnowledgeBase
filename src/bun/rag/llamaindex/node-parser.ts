@@ -10,37 +10,40 @@ import type { AppConfig, Document } from "../types";
 import { chunkDocument } from "../chunk/chunker";
 
 export class HandwrittenChunkNodeParser extends NodeParser<TextNode[]> {
-  constructor(private readonly chunkConfig: AppConfig["chunk"]) {
-    super();
-  }
+	constructor(private readonly chunkConfig: AppConfig["chunk"]) {
+		super();
+	}
 
-  protected parseNodes(documents: TextNode[]): TextNode[] {
-    const nodes: TextNode[] = [];
-    for (const doc of documents) {
-      const meta = doc.metadata ?? {};
-      const projectDoc: Document = {
-        id: typeof meta.documentId === "string" ? meta.documentId : doc.id_,
-        url: typeof meta.url === "string" ? meta.url : "",
-        title: typeof meta.title === "string" ? meta.title : "",
-        content: doc.getContent(MetadataMode.NONE),
-        fetchedAt: typeof meta.fetchedAt === "string" ? meta.fetchedAt : new Date().toISOString(),
-        metadata: meta,
-      };
-      for (const chunk of chunkDocument(projectDoc, this.chunkConfig)) {
-        nodes.push(
-          new TextNode({
-            id_: chunk.id,
-            text: chunk.text,
-            metadata: {
-              documentId: chunk.documentId,
-              index: chunk.index,
-              url: chunk.url,
-              title: chunk.title,
-            },
-          }),
-        );
-      }
-    }
-    return nodes;
-  }
+	protected parseNodes(documents: TextNode[]): TextNode[] {
+		const nodes: TextNode[] = [];
+		for (const doc of documents) {
+			const meta = doc.metadata ?? {};
+			const projectDoc: Document = {
+				id: typeof meta.documentId === "string" ? meta.documentId : doc.id_,
+				url: typeof meta.url === "string" ? meta.url : "",
+				title: typeof meta.title === "string" ? meta.title : "",
+				content: doc.getContent(MetadataMode.NONE),
+				fetchedAt:
+					typeof meta.fetchedAt === "string"
+						? meta.fetchedAt
+						: new Date().toISOString(),
+				metadata: meta,
+			};
+			for (const chunk of chunkDocument(projectDoc, this.chunkConfig)) {
+				nodes.push(
+					new TextNode({
+						id_: chunk.id,
+						text: chunk.text,
+						metadata: {
+							documentId: chunk.documentId,
+							index: chunk.index,
+							url: chunk.url,
+							title: chunk.title,
+						},
+					}),
+				);
+			}
+		}
+		return nodes;
+	}
 }
