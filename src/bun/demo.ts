@@ -7,8 +7,8 @@
  * 观察控制台输出，逐环节理解：抓取 → 分块 → 向量化 → 入库 → 混合检索 → 生成 → 评估。
  */
 import { loadConfig } from "./rag/config";
-import { createPipeline } from "./rag/pipeline";
 import { htmlToDocument } from "./rag/ingest/extract";
+import { createPipeline } from "./rag/pipeline";
 
 const SAMPLE_HTML = `
 <html><head><title>RAG 学习指南</title></head><body>

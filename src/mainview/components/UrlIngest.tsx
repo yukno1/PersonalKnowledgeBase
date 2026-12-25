@@ -1,5 +1,15 @@
+import { Download } from "lucide-react";
 import { useState } from "react";
-import Card from "./Card";
+import { Alert, AlertDescription } from "@/mainview/components/ui/alert";
+import { Button } from "@/mainview/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/mainview/components/ui/card";
+import { Input } from "@/mainview/components/ui/input";
 import { api } from "../api";
 
 export default function UrlIngest({ onIngested }: { onIngested: () => void }) {
@@ -28,28 +38,44 @@ export default function UrlIngest({ onIngested }: { onIngested: () => void }) {
   }
 
   return (
-    <Card title="抓取入库" subtitle="输入静态网页 URL，抓取正文 → 分块 → 向量化 → 存入知识库">
-      <div className="flex gap-2">
-        <input
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleIngest()}
-          placeholder="https://example.com/article"
-          className="flex-1 border border-slate-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
-        />
-        <button
-          onClick={handleIngest}
-          disabled={busy || !url.trim()}
-          className="bg-indigo-600 text-white px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {busy ? "抓取中…" : "抓取并入库"}
-        </button>
-      </div>
-      {result && <p className="mt-4 text-sm text-green-700 bg-green-50 rounded-lg px-4 py-3">{result}</p>}
-      {error && <p className="mt-4 text-sm text-red-700 bg-red-50 rounded-lg px-4 py-3">失败：{error}</p>}
-      <p className="mt-4 text-xs text-slate-400">
-        仅抓取静态渲染页面；会遵守 robots.txt 并限速。动态 JS 页面暂不支持。
-      </p>
+    <Card>
+      <CardHeader>
+        <CardTitle>抓取入库</CardTitle>
+        <CardDescription>
+          输入静态网页 URL，抓取正文 → 分块 → 向量化 → 存入知识库
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex gap-2">
+          <Input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && void handleIngest()}
+            placeholder="https://example.com/article"
+            className="flex-1"
+          />
+          <Button
+            onClick={() => void handleIngest()}
+            disabled={busy || !url.trim()}
+          >
+            <Download />
+            {busy ? "抓取中…" : "抓取并入库"}
+          </Button>
+        </div>
+        {result && (
+          <Alert className="mt-4 border-emerald-200 bg-emerald-50 text-emerald-800">
+            <AlertDescription>{result}</AlertDescription>
+          </Alert>
+        )}
+        {error && (
+          <Alert variant="destructive" className="mt-4">
+            <AlertDescription>失败：{error}</AlertDescription>
+          </Alert>
+        )}
+        <p className="mt-4 text-xs text-muted-foreground">
+          仅抓取静态渲染页面；会遵守 robots.txt 并限速。动态 JS 页面暂不支持。
+        </p>
+      </CardContent>
     </Card>
   );
 }

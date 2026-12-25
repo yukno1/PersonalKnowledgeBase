@@ -22,6 +22,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "45.8.2",
     "tailwindcss": "^4.3.5",
+    "tw-animate-css": "^1.5.0",
     "typescript": "7.1.2",
     "vite": "^8.4.4"
   },
@@ -29,11 +30,16 @@
     "@huggingface/transformers": "3.8.1",
     "@orama/orama": "^3.1.18",
     "cheerio": "^1.2.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "llamaindex": "0.12.1",
+    "lucide-react": "^1.96.0",
+    "radix-ui": "^1.9.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "tailwind-merge": "^3.7.3",
     "turndown": "^7.2.5"
   }
 }

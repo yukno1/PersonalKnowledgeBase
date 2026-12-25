@@ -165,7 +165,8 @@ function createWindow() {
     titleBarOverlay: {
       color: "#202020",
       symbolColor: "#e5e7eb",
-      height: 32,
+      // 比 32px 深色抬头略矮，避免 Windows 原生覆盖层底边在右侧窗口按钮下方多出 1px 黑边
+      height: 30,
     },
     backgroundColor: "#202020",
     webPreferences: {

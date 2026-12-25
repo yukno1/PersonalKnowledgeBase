@@ -1,22 +1,49 @@
+import { isValidElement, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Textarea } from "@/mainview/components/ui/textarea";
+
+export type MarkdownViewMode = "edit" | "preview";
+
+/** 从 react-markdown 传入 pre 的子节点中取出纯代码与语言标记 */
+function extractCode(node: ReactNode): { code: string; lang: string } {
+  if (typeof node === "string" || typeof node === "number") {
+    return { code: String(node), lang: "" };
+  }
+  if (Array.isArray(node)) {
+    const parts = node.map(extractCode);
+    return {
+      code: parts.map((p) => p.code).join(""),
+      lang: parts.find((p) => p.lang)?.lang ?? "",
+    };
+  }
+  if (isValidElement<{ className?: string; children?: ReactNode }>(node)) {
+    const inner = extractCode(node.props.children);
+    const lang =
+      /language-([\w-]+)/.exec(node.props.className ?? "")?.[1] ?? inner.lang;
+    return { code: inner.code, lang };
+  }
+  return { code: "", lang: "" };
+}
 
 /**
- * 轻量 Markdown 编辑/预览组件：左侧源码 textarea，右侧实时渲染。
+ * 轻量 Markdown 编辑/预览组件：按 mode 在源码编辑与阅读视图间切换。
  * 独立成组件，后续若升级为 CodeMirror / Milkdown 只需替换此文件。
  */
 export default function MarkdownEditor({
   content,
   onChange,
   onSave,
+  mode,
 }: {
   content: string;
   onChange: (value: string) => void;
   onSave?: () => void;
+  mode: MarkdownViewMode;
 }) {
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-0">
-      <textarea
+  if (mode === "edit") {
+    return (
+      <Textarea
         value={content}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
@@ -27,24 +54,47 @@ export default function MarkdownEditor({
         }}
         spellCheck={false}
         placeholder="在此编辑 Markdown 正文…（Ctrl+S 保存）"
-        className="w-full h-full min-h-[360px] resize-none border border-slate-300 rounded-lg px-4 py-3 font-mono text-[13px] leading-relaxed text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+        className="min-h-[420px] resize-none border-0 p-0 shadow-none font-mono text-sm leading-relaxed focus-visible:border-0 focus-visible:ring-0"
       />
-      <div className="h-full min-h-[360px] overflow-auto border border-slate-200 rounded-lg px-5 py-3 bg-slate-50/50">
-        <div className="md-preview">
-          <Markdown
-            remarkPlugins={[remarkGfm]}
-            components={{
-              a: ({ href, children }) => (
-                <a href={href} target="_blank" rel="noreferrer noopener" className="text-indigo-600 hover:underline">
-                  {children}
-                </a>
-              ),
-            }}
-          >
-            {content}
-          </Markdown>
-        </div>
-      </div>
+    );
+  }
+
+  return (
+    <div className="md-preview">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ href, children }) => (
+            <a
+              href={href}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="text-primary hover:underline"
+            >
+              {children}
+            </a>
+          ),
+          pre: ({ children }) => {
+            const { code, lang } = extractCode(children);
+            const lines = code.replace(/\n$/, "").split("\n");
+            return (
+              <div className="md-code-block">
+                <div className="md-code-lang">{lang || "Plain Text"}</div>
+                <pre>
+                  {lines.map((line, i) => (
+                    <span key={i} className="md-code-line">
+                      <span className="md-code-no">{i + 1}</span>
+                      <span className="md-code-text">{line || " "}</span>
+                    </span>
+                  ))}
+                </pre>
+              </div>
+            );
+          },
+        }}
+      >
+        {content}
+      </Markdown>
     </div>
   );
 }

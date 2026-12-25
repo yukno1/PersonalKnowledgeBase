@@ -1,8 +1,81 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
 
 :root {
   color-scheme: light;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.208 0.042 265.755);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.208 0.042 265.755);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.208 0.042 265.755);
+  --primary: oklch(0.511 0.218 277.2);
+  --primary-foreground: oklch(0.984 0.003 247.858);
+  --secondary: oklch(0.968 0.007 247.896);
+  --secondary-foreground: oklch(0.208 0.042 265.755);
+  --muted: oklch(0.968 0.007 247.896);
+  --muted-foreground: oklch(0.554 0.046 257.417);
+  --accent: oklch(0.968 0.007 247.896);
+  --accent-foreground: oklch(0.208 0.042 265.755);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(0.984 0.003 247.858);
+  --border: oklch(0.929 0.013 255.508);
+  --input: oklch(0.929 0.013 255.508);
+  --ring: oklch(0.606 0.19 275);
+}
+
+/* 深色抬头与窄侧栏：局部覆盖 shadcn token，使内部组件自动适配暗色 */
+.chrome-dark {
+  color-scheme: dark;
+  --background: #202020;
+  --foreground: #e5e7eb;
+  --card: #262626;
+  --card-foreground: #e5e7eb;
+  --popover: #262626;
+  --popover-foreground: #e5e7eb;
+  --primary: #a5b4fc;
+  --primary-foreground: #1e1e1e;
+  --secondary: #2e2e2e;
+  --secondary-foreground: #e5e7eb;
+  --muted: #2e2e2e;
+  --muted-foreground: #9ca3af;
+  --accent: rgba(255, 255, 255, 0.1);
+  --accent-foreground: #f9fafb;
+  --destructive: #f87171;
+  --destructive-foreground: #1e1e1e;
+  --border: rgba(255, 255, 255, 0.12);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: #818cf8;
 }
 
 html, body, #root {
@@ -11,8 +84,8 @@ html, body, #root {
 
 body {
   margin: 0;
-  background: #ffffff;
-  color: #1f2430;
+  background: var(--background);
+  color: var(--foreground);
 }
 
 /* 简易滚动条美化 */
@@ -21,33 +94,44 @@ body {
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* Markdown 预览排版（Tailwind preflight 会清空默认列表/标题样式） */
-.md-preview { color: #1f2430; font-size: 14px; line-height: 1.7; word-break: break-word; }
+.md-preview { color: var(--foreground); font-size: 15px; line-height: 1.75; word-break: break-word; }
 .md-preview h1, .md-preview h2, .md-preview h3, .md-preview h4 {
-  font-weight: 600; margin: 1.1em 0 0.5em; line-height: 1.35;
+  font-weight: 700; margin: 1.2em 0 0.5em; line-height: 1.35;
 }
-.md-preview h1 { font-size: 1.5em; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.3em; }
-.md-preview h2 { font-size: 1.25em; }
-.md-preview h3 { font-size: 1.1em; }
+.md-preview h1 { font-size: 1.6em; border-bottom: 1px solid var(--border); padding-bottom: 0.3em; }
+.md-preview h2 { font-size: 1.3em; }
+.md-preview h3 { font-size: 1.12em; }
 .md-preview p { margin: 0.7em 0; }
 .md-preview ul, .md-preview ol { margin: 0.7em 0; padding-left: 1.5em; }
 .md-preview ul { list-style: disc; }
 .md-preview ol { list-style: decimal; }
 .md-preview li { margin: 0.25em 0; }
 .md-preview blockquote {
-  margin: 0.8em 0; padding: 0.2em 0.8em; border-left: 3px solid #c7d2fe;
-  color: #475569; background: #f8fafc;
+  margin: 0.8em 0; padding: 0.2em 0.8em; border-left: 3px solid var(--ring);
+  color: var(--muted-foreground); background: var(--muted);
 }
 .md-preview code {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 0.9em; background: #eef2f7; padding: 0.1em 0.35em; border-radius: 4px;
+  font-size: 0.88em; background: var(--muted); padding: 0.1em 0.35em; border-radius: 4px;
 }
-.md-preview pre {
-  margin: 0.8em 0; padding: 0.8em 1em; background: #1e293b; color: #e2e8f0;
-  border-radius: 8px; overflow-x: auto;
+.md-preview .md-code-block {
+  margin: 1em 0; border-radius: 8px; overflow: hidden; background: #f5f6f8;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px;
 }
-.md-preview pre code { background: transparent; color: inherit; padding: 0; }
+.md-preview .md-code-lang {
+  padding: 0.4em 0.9em; font-size: 11px; color: var(--muted-foreground); border-bottom: 1px solid var(--border);
+}
+.md-preview .md-code-block pre {
+  margin: 0; padding: 0.7em 0; overflow-x: auto; color: #334155; line-height: 1.6;
+}
+.md-preview .md-code-line { display: flex; }
+.md-preview .md-code-no {
+  flex: none; width: 2.8em; padding-right: 0.8em; text-align: right;
+  color: #a0aec0; user-select: none;
+}
+.md-preview .md-code-text { white-space: pre; padding-right: 1em; }
 .md-preview table { border-collapse: collapse; margin: 0.8em 0; width: 100%; font-size: 13px; }
-.md-preview th, .md-preview td { border: 1px solid #e2e8f0; padding: 0.35em 0.6em; text-align: left; }
-.md-preview th { background: #f1f5f9; font-weight: 600; }
-.md-preview hr { border: 0; border-top: 1px solid #e2e8f0; margin: 1.2em 0; }
+.md-preview th, .md-preview td { border: 1px solid var(--border); padding: 0.35em 0.6em; text-align: left; }
+.md-preview th { background: var(--muted); font-weight: 600; }
+.md-preview hr { border: 0; border-top: 1px solid var(--border); margin: 1.2em 0; }
 .md-preview img { max-width: 100%; }

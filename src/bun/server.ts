@@ -7,11 +7,11 @@
  * 安全：只绑定回环地址、不开通配符 CORS、API key 永不出现在响应里。
  */
 import { loadConfig, saveConfig, readConfigFile } from "./rag/config";
+import { createDocsStore, DocsError } from "./rag/docs";
 import { createEnginePipeline } from "./rag/engine";
+import { projectPath } from "./rag/paths";
 import type { Pipeline } from "./rag/pipeline";
 import type { AppConfig } from "./rag/types";
-import { projectPath } from "./rag/paths";
-import { createDocsStore, DocsError } from "./rag/docs";
 
 const docs = createDocsStore();
 let config: AppConfig = loadConfig();

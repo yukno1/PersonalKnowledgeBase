@@ -5,14 +5,14 @@
  * 避免字面量联合（如 provider 取值）漂移。将来套 Electrobun 时此文件继续复用。
  */
 export type {
+  AnswerWithSources,
+  AppConfig,
   Chunk,
+  DocDetail,
+  DocMeta,
+  DocsSyncMode,
+  EvaluationResult,
   RetrievedResult,
   SourceRef,
-  EvaluationResult,
-  AnswerWithSources,
   StoreStats,
-  AppConfig,
-  DocsSyncMode,
-  DocMeta,
-  DocDetail,
 } from "../bun/rag/types";
