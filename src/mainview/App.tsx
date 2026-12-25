@@ -2,11 +2,10 @@ import {
   ChartNoAxesCombined,
   Database,
   Download,
-  FileText,
   MessageSquareText,
   Settings,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/mainview/components/ui/badge";
 import { Button } from "@/mainview/components/ui/button";
 import {
@@ -15,16 +14,22 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/mainview/components/ui/tooltip";
-import type { AnswerWithSources, StoreStats } from "../shared/types";
+import { cn } from "@/mainview/lib/utils";
+import type { AnswerWithSources, KnowledgeBaseInfo, StoreStats } from "../shared/types";
 import { api } from "./api";
 import Chat from "./components/Chat";
-import DocsPanel from "./components/DocsPanel";
 import EvalPanel from "./components/EvalPanel";
 import KnowledgeBase from "./components/KnowledgeBase";
 import SettingsPanel from "./components/Settings";
 import UrlIngest from "./components/UrlIngest";
 
-type Tab = "ingest" | "kb" | "docs" | "chat" | "eval" | "settings";
+type Tab = "ingest" | "kb" | "chat" | "eval" | "settings";
+type KbView = "overview" | "docs";
+type Page = "kb" | "ingest" | "chat";
+type Selection = Record<Page, string>;
+type LastEval = (AnswerWithSources & { kb?: string }) | null;
+
+const SELECTION_KEY = "dailyapp.kbSelection";
 
 // 「设置」固定在侧边栏底部，底部状态栏只在知识库页显示
 const TABS: Array<{
@@ -34,27 +39,86 @@ const TABS: Array<{
 }> = [
   { id: "chat", label: "问答", icon: MessageSquareText },
   { id: "kb", label: "知识库", icon: Database },
-  { id: "docs", label: "文档", icon: FileText },
-  { id: "ingest", label: "抓取入库", icon: Download },
+  { id: "ingest", label: "抓取", icon: Download },
   { id: "eval", label: "评估", icon: ChartNoAxesCombined },
 ];
 
+const EMPTY_SELECTION: Selection = { kb: "", ingest: "", chat: "" };
+
+function readSelection(): Selection {
+  try {
+    const raw = localStorage.getItem(SELECTION_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Selection>;
+      return {
+        kb: typeof parsed.kb === "string" ? parsed.kb : "",
+        ingest: typeof parsed.ingest === "string" ? parsed.ingest : "",
+        chat: typeof parsed.chat === "string" ? parsed.chat : "",
+      };
+    }
+  } catch {
+    // 损坏的本地记录直接忽略
+  }
+  return { ...EMPTY_SELECTION };
+}
+
+/** 校正各页面选中项：已删除的库回退到按名称排序的第一个库 */
+function reconcile(selection: Selection, names: string[]): Selection {
+  const pick = (value: string) => (value && names.includes(value) ? value : (names[0] ?? ""));
+  return {
+    kb: pick(selection.kb),
+    ingest: pick(selection.ingest),
+    chat: pick(selection.chat),
+  };
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>("chat");
+  const [kbView, setKbView] = useState<KbView>("overview");
+  const [kbs, setKbs] = useState<KnowledgeBaseInfo[]>([]);
+  const [selection, setSelection] = useState<Selection>(readSelection);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [lastEval, setLastEval] = useState<AnswerWithSources | null>(null);
+  const [lastEval, setLastEval] = useState<LastEval>(null);
   const [stats, setStats] = useState<StoreStats | null>(null);
   const [connected, setConnected] = useState(false);
 
-  const refresh = () => setRefreshKey((k) => k + 1);
+  const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  const reloadKbs = useCallback(async () => {
+    const items = await api.kbList();
+    setKbs(items);
+    setSelection((prev) => reconcile(prev, items.map((i) => i.name)));
+    refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    reloadKbs().catch(() => setConnected(false));
+  }, [reloadKbs]);
+
+  useEffect(() => {
+    localStorage.setItem(SELECTION_KEY, JSON.stringify(selection));
+  }, [selection]);
+
+  const setPageKb = (page: Page, name: string) =>
+    setSelection((prev) => ({ ...prev, [page]: name }));
+
+  const handleKbRenamed = async (from: string, to: string) => {
+    setSelection((prev) => ({
+      kb: prev.kb === from ? to : prev.kb,
+      ingest: prev.ingest === from ? to : prev.ingest,
+      chat: prev.chat === from ? to : prev.chat,
+    }));
+    await reloadKbs();
+  };
 
   // 状态栏只在知识库页显示：进入该页时/数据变更后拉取统计，并低频轮询反映后端连接状态
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey 用于触发数据变更后的重新拉取
   useEffect(() => {
-    if (tab !== "kb") return;
+    if (tab !== "kb" || !selection.kb) return;
     let alive = true;
     const load = () => {
       api
-        .stats()
+        .stats(selection.kb)
         .then((s) => {
           if (!alive) return;
           setStats(s);
@@ -70,7 +134,7 @@ export default function App() {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [refreshKey, tab]);
+  }, [refreshKey, tab, selection.kb]);
 
   return (
     <TooltipProvider>
@@ -136,40 +200,70 @@ export default function App() {
 
           {/* 右侧：主内容 + 知识库页底部状态栏；左上角倒角露出深色抬头/侧栏底色 */}
           <div className="flex-1 min-w-0 flex flex-col rounded-tl-xl overflow-hidden bg-background">
-            {tab === "docs" ? (
-              <main className="flex-1 min-h-0 overflow-hidden bg-background">
-                <DocsPanel refreshKey={refreshKey} onChanged={refresh} />
+            {tab === "kb" ? (
+              <main
+                className={cn(
+                  "flex-1 min-h-0 bg-background",
+                  kbView === "docs" ? "overflow-hidden" : "p-8 overflow-auto",
+                )}
+              >
+                <div
+                  className={cn("h-full", kbView === "docs" ? "px-6 py-4" : "max-w-4xl mx-auto")}
+                >
+                  <KnowledgeBase
+                    kbs={kbs}
+                    kb={selection.kb}
+                    onKbChange={(name) => setPageKb("kb", name)}
+                    view={kbView}
+                    onViewChange={setKbView}
+                    refreshKey={refreshKey}
+                    onChanged={refresh}
+                    onKbCreated={reloadKbs}
+                    onKbRenamed={handleKbRenamed}
+                    onKbDeleted={reloadKbs}
+                  />
+                </div>
               </main>
             ) : (
               <main className="flex-1 min-h-0 p-8 overflow-auto bg-background">
                 <div className="max-w-4xl mx-auto">
-                  {tab === "ingest" && <UrlIngest onIngested={refresh} />}
-                  {tab === "kb" && (
-                    <KnowledgeBase
-                      refreshKey={refreshKey}
-                      onChanged={refresh}
+                  {tab === "ingest" && (
+                    <UrlIngest
+                      kbs={kbs}
+                      kb={selection.ingest}
+                      onKbChange={(name) => setPageKb("ingest", name)}
+                      onIngested={refresh}
                     />
                   )}
-                  {tab === "chat" && <Chat onEval={(e) => setLastEval(e)} />}
-                  {tab === "eval" && <EvalPanel lastEval={lastEval} />}
-                  {tab === "settings" && (
-                    <SettingsPanel onConfigChanged={refresh} />
+                  {tab === "chat" && (
+                    <Chat
+                      key={selection.chat}
+                      kbs={kbs}
+                      kb={selection.chat}
+                      onKbChange={(name) => setPageKb("chat", name)}
+                      onEval={(e) => setLastEval({ ...e, kb: selection.chat })}
+                    />
                   )}
+                  {tab === "eval" && <EvalPanel lastEval={lastEval} />}
+                  {tab === "settings" && <SettingsPanel onConfigChanged={refresh} />}
                 </div>
               </main>
             )}
 
             {tab === "kb" && (
               <footer className="h-9 shrink-0 bg-background text-xs text-muted-foreground flex items-center justify-between px-4 border-t border-border">
-                <Badge
-                  variant="outline"
-                  className="gap-1.5 font-normal text-muted-foreground"
-                >
-                  <span
-                    className={`size-2 rounded-full ${connected ? "bg-emerald-500" : "bg-slate-400"}`}
-                  />
-                  {connected ? "已连接" : "未连接"}
-                </Badge>
+                <div className="flex items-center gap-2">
+                  <Badge
+                    variant="outline"
+                    className="gap-1.5 font-normal text-muted-foreground"
+                  >
+                    <span
+                      className={`size-2 rounded-full ${connected ? "bg-emerald-500" : "bg-slate-400"}`}
+                    />
+                    {connected ? "已连接" : "未连接"}
+                  </Badge>
+                  {selection.kb && <span>当前：{selection.kb}</span>}
+                </div>
                 <span>
                   文档 {stats?.documents ?? "—"} · 片段 {stats?.chunks ?? "—"} ·
                   维度 {stats?.dimension ?? "—"}

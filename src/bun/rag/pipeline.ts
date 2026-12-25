@@ -15,6 +15,7 @@ import type {
   StoredChunk,
   StoreStats,
   ChatMessage,
+  VectorStore,
 } from "./types";
 import { fetchHtml, makeDocumentStub } from "./ingest/fetcher";
 import { extractWithMarkdown } from "./ingest/extract";
@@ -46,10 +47,19 @@ export interface Pipeline {
   close(): Promise<void>;
 }
 
-export function createPipeline(config: AppConfig): Pipeline {
-  const docs = createDocsStore();
+export interface PipelineDeps {
+  /** 自定义 Markdown 目录（多知识库每库一个 docs 目录） */
+  docsDir?: string;
+  /** 自定义索引文件路径（多知识库每库一个索引） */
+  indexFile?: string;
+  /** 注入自定义 VectorStore（测试用临时索引，避免碰生产索引） */
+  store?: VectorStore;
+}
+
+export function createPipeline(config: AppConfig, deps: PipelineDeps = {}): Pipeline {
+  const docs = createDocsStore(deps.docsDir ? { dir: deps.docsDir } : {});
   const embedder = createEmbeddingProvider(config);
-  const store = createStore(config);
+  const store = deps.store ?? createStore(config, { indexFile: deps.indexFile });
   const retriever = createHybridRetriever(store, config);
   const llm = createLLMProvider(config);
 

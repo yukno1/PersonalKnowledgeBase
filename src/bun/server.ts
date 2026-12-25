@@ -4,18 +4,30 @@
  * 现在通过 Bun.serve 跑在浏览器里；将来套 Electrobun 桌面壳时，
  * 渲染进程可改成通过 RPC 调用同一套 pipeline 方法，UI 组件无需改动。
  *
+ * 多知识库：data/kbs/<名称>/ 每个目录独立持有一份 Orama 索引与 docs/ Markdown，
+ * 服务端按名称惰性缓存 { pipeline, docs }；请求通过 kb 参数或 X-KB-Name 头指定库。
+ *
  * 安全：只绑定回环地址、不开通配符 CORS、API key 永不出现在响应里。
  */
 import { loadConfig, saveConfig, readConfigFile } from "./rag/config";
 import { createDocsStore, DocsError } from "./rag/docs";
 import { createEnginePipeline } from "./rag/engine";
+import { createKnowledgeBaseManager, KbError } from "./rag/kb";
 import { projectPath } from "./rag/paths";
 import type { Pipeline } from "./rag/pipeline";
 import type { AppConfig } from "./rag/types";
 
-const docs = createDocsStore();
+type KbContext = {
+  pipeline: Pipeline;
+  docs: ReturnType<typeof createDocsStore>;
+};
+
+const kbManager = createKnowledgeBaseManager();
+const kbCache = new Map<string, KbContext>();
 let config: AppConfig = loadConfig();
-let pipeline: Pipeline = createEnginePipeline(config);
+
+// 首次启动且没有任何知识库时创建默认库；运行中删空则保持空列表由 UI 引导新建
+kbManager.ensureDefault();
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "127.0.0.1"; // 仅本机，避免局域网暴露
@@ -33,6 +45,21 @@ function error(err: unknown): Response {
   return json({ error: message }, 500);
 }
 
+/** 参数类错误返回 400/404/409，其余沿用 500 */
+function apiError(err: unknown): Response {
+  if (err instanceof KbError) {
+    const status = err.code === "INVALID_KB_NAME" ? 400 : err.code === "KB_NOT_FOUND" ? 404 : 409;
+    return json({ error: err.message, code: err.code }, status);
+  }
+  if (err instanceof DocsError && err.code === "INVALID_DOC_NAME") {
+    return json({ error: err.message, code: err.code }, 400);
+  }
+  if (err instanceof DocsError && err.code === "DOC_NOT_FOUND") {
+    return json({ error: err.message, code: err.code }, 404);
+  }
+  return error(err);
+}
+
 /** 返回给前端的配置副本：apiKey 一律掩码，绝不泄露明文 */
 function publicConfig(c: AppConfig): Record<string, unknown> {
   return {
@@ -42,35 +69,73 @@ function publicConfig(c: AppConfig): Record<string, unknown> {
   };
 }
 
-/** 重建 pipeline（切换 provider/store 配置后调用） */
-function rebuildPipeline(): void {
+/** 按知识库名称查找已存在目录（大小写不敏感） */
+function findKb(raw: string): string {
+  const target = raw.trim().toLowerCase();
+  const found = kbManager.list().find((name) => name.toLowerCase() === target);
+  if (!found) throw new KbError("KB_NOT_FOUND", `知识库「${raw}」不存在`);
+  return found;
+}
+
+/** 关闭某个知识库的缓存实例（重命名/删除前必须先关闭，避免持有旧路径） */
+async function closeKb(name: string): Promise<void> {
+  const canonical = findKb(name);
+  const ctx = kbCache.get(canonical);
+  if (ctx) {
+    await ctx.pipeline.close();
+    kbCache.delete(canonical);
+  }
+}
+
+/** 关闭所有知识库实例并重载配置（切换 provider/store 后调用） */
+async function rebuildPipeline(): Promise<void> {
+  for (const ctx of kbCache.values()) await ctx.pipeline.close();
+  kbCache.clear();
   config = loadConfig();
-  pipeline = createEnginePipeline(config);
+}
+
+/** 获取指定知识库的 pipeline 与 docs 实例（惰性创建） */
+function getKb(raw: string): { name: string; ctx: KbContext } {
+  const name = findKb(raw);
+  let ctx = kbCache.get(name);
+  if (!ctx) {
+    const p = kbManager.paths(name);
+    ctx = {
+      pipeline: createEnginePipeline(config, { docsDir: p.docsDir, indexFile: p.indexFile }),
+      docs: createDocsStore({ dir: p.docsDir }),
+    };
+    kbCache.set(name, ctx);
+  }
+  return { name, ctx };
+}
+
+/** 从 URL 查询参数或请求头解析目标知识库 */
+function resolveKb(req: Request, url: URL): { name: string; ctx: KbContext } {
+  let raw = url.searchParams.get("kb");
+  const header = req.headers.get("x-kb-name");
+  if (!raw && header) {
+    try {
+      raw = decodeURIComponent(header);
+    } catch {
+      throw new KbError("INVALID_KB_NAME", "非法知识库名称编码");
+    }
+  }
+  if (!raw) throw new KbError("INVALID_KB_NAME", "缺少知识库名称（kb）");
+  return getKb(raw);
 }
 
 /** 当前向量索引中的文档 ID 集合，用于计算 md 文件的同步状态 */
-async function indexedIds(): Promise<Set<string>> {
-  return new Set((await pipeline.listChunks()).map((c) => c.documentId));
+async function indexedIds(ctx: KbContext): Promise<Set<string>> {
+  return new Set((await ctx.pipeline.listChunks()).map((c) => c.documentId));
 }
 
 /** 把 md 正文重新分块、向量化并更新索引，成功后回写 syncedHash */
-async function reingestDoc(name: string): Promise<{ name: string; chunks: number; synced: boolean }> {
-  const detail = await docs.read(name);
-  const result = await pipeline.ingestDocument(docs.buildDocument(detail));
-  const updated = await docs.markSynced(name);
+async function reingestDoc(name: string, ctx: KbContext): Promise<{ name: string; chunks: number; synced: boolean }> {
+  const detail = await ctx.docs.read(name);
+  const result = await ctx.pipeline.ingestDocument(ctx.docs.buildDocument(detail));
+  const updated = await ctx.docs.markSynced(name);
   console.log(`[server] Markdown 重新入库：${name} → ${result.chunks} 块`);
   return { name: updated.name, chunks: result.chunks, synced: updated.synced };
-}
-
-/** 文档接口参数错误返回 400，其余沿用 500 */
-function docError(err: unknown): Response {
-  if (err instanceof DocsError && err.code === "INVALID_DOC_NAME") {
-    return json({ error: err.message, code: err.code }, 400);
-  }
-  if (err instanceof DocsError && err.code === "DOC_NOT_FOUND") {
-    return json({ error: err.message, code: err.code }, 404);
-  }
-  return error(err);
 }
 
 /** 静态文件服务：优先 dist/，找不到返回 index.html（SPA） */
@@ -112,7 +177,7 @@ const server = Bun.serve({
     } catch (err) {
       const ms = Math.round(performance.now() - started);
       console.error(`[server] ${req.method} ${path} → 500 (${ms}ms)`, err);
-      return error(err);
+      return apiError(err);
     }
   },
 });
@@ -121,7 +186,7 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
   // GET /api/config —— 脱敏，绝不返回 key 明文
   if (path === "/api/config" && req.method === "GET") return json(publicConfig(config));
 
-  // POST /api/config —— 保存配置并重建 pipeline
+  // POST /api/config —— 保存配置并清空全部知识库实例缓存
   // 关键：忽略前端传来的 apiKey，沿用磁盘文件中的 key（env 注入的 key 不落盘，见 saveConfig）
   if (path === "/api/config" && req.method === "POST") {
     const incoming = (await req.json()) as AppConfig;
@@ -132,45 +197,78 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
       llm: { ...incoming.llm, apiKey: fileCfg.llm?.apiKey ?? "" },
     };
     saveConfig(next);
-    await pipeline.close();
-    rebuildPipeline();
+    await rebuildPipeline();
     return json(publicConfig(config));
   }
 
+  // /api/kbs —— 知识库列表、新建、重命名、删除
+  if (path === "/api/kbs" && req.method === "GET") {
+    return json(kbManager.list().map((name) => ({ name })));
+  }
+  if (path === "/api/kbs" && req.method === "POST") {
+    const body = (await req.json()) as { name?: string };
+    const name = kbManager.create(body.name);
+    return json({ name });
+  }
+  if (path === "/api/kbs/rename" && req.method === "POST") {
+    const body = (await req.json()) as { from?: string; to?: string };
+    if (!body.from || !body.to) return json({ error: "缺少 from 或 to" }, 400);
+    await closeKb(body.from);
+    const name = kbManager.rename(body.from, body.to);
+    return json({ name });
+  }
+  if (path.startsWith("/api/kbs/") && req.method === "DELETE") {
+    let name: string;
+    try {
+      name = decodeURIComponent(path.slice("/api/kbs/".length));
+    } catch {
+      return json({ error: "非法知识库名称", code: "INVALID_KB_NAME" }, 400);
+    }
+    await closeKb(name);
+    kbManager.remove(name);
+    return json({ ok: true });
+  }
+
+  // 非 API 路径走静态文件（不经过知识库解析）
+  if (!path.startsWith("/api/")) return await serveStatic(path);
+
+  // 以下接口均作用于请求指定的知识库
+  const { ctx } = resolveKb(req, url);
+
   // GET /api/stats
-  if (path === "/api/stats" && req.method === "GET") return json(await pipeline.stats());
+  if (path === "/api/stats" && req.method === "GET") return json(await ctx.pipeline.stats());
 
   // GET /api/chunks?documentId=
   if (path === "/api/chunks" && req.method === "GET") {
     const documentId = url.searchParams.get("documentId") ?? undefined;
-    return json(await pipeline.listChunks(documentId));
+    return json(await ctx.pipeline.listChunks(documentId));
   }
 
   // POST /api/ingest —— { url }
   if (path === "/api/ingest" && req.method === "POST") {
     const { url: target } = (await req.json()) as { url: string };
     if (!target) return json({ error: "缺少 url" }, 400);
-    return json(await pipeline.ingestUrl(target));
+    return json(await ctx.pipeline.ingestUrl(target));
   }
 
   // POST /api/ask —— { question }
   if (path === "/api/ask" && req.method === "POST") {
     const { question } = (await req.json()) as { question: string };
     if (!question) return json({ error: "缺少 question" }, 400);
-    return json(await pipeline.ask(question));
+    return json(await ctx.pipeline.ask(question));
   }
 
   // DELETE /api/document?documentId=
   if (path === "/api/document" && req.method === "DELETE") {
     const documentId = url.searchParams.get("documentId");
     if (!documentId) return json({ error: "缺少 documentId" }, 400);
-    await pipeline.deleteDocument(documentId);
+    await ctx.pipeline.deleteDocument(documentId);
     return json({ ok: true });
   }
 
-  // POST /api/rebuild —— 清空索引
+  // POST /api/rebuild —— 清空当前知识库索引
   if (path === "/api/rebuild" && req.method === "POST") {
-    await pipeline.rebuild();
+    await ctx.pipeline.rebuild();
     return json({ ok: true });
   }
 
@@ -178,17 +276,17 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
   if (path === "/api/docs" || path.startsWith("/api/docs/")) {
     try {
       if (path === "/api/docs" && req.method === "GET") {
-        return json(await docs.list(await indexedIds()));
+        return json(await ctx.docs.list(await indexedIds(ctx)));
       }
 
       if (path === "/api/docs" && req.method === "POST") {
         const body = (await req.json()) as { title?: string; content?: string };
         const content = typeof body.content === "string" ? body.content : "";
-        const created = await docs.write({ title: body.title, content });
+        const created = await ctx.docs.write({ title: body.title, content });
         if (config.docs.syncMode === "auto" && content.trim()) {
-          await reingestDoc(created.name);
+          await reingestDoc(created.name, ctx);
         }
-        return json(await docs.read(created.name, await indexedIds()));
+        return json(await ctx.docs.read(created.name, await indexedIds(ctx)));
       }
 
       if (path.startsWith("/api/docs/")) {
@@ -202,21 +300,21 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
         if (!name) return json({ error: "缺少文件名", code: "INVALID_DOC_NAME" }, 400);
 
         if (parts.length === 2 && parts[1] === "reingest" && req.method === "POST") {
-          return json(await reingestDoc(name));
+          return json(await reingestDoc(name, ctx));
         }
 
         if (parts.length === 1 && req.method === "GET") {
-          return json(await docs.read(name, await indexedIds()));
+          return json(await ctx.docs.read(name, await indexedIds(ctx)));
         }
 
         if (parts.length === 1 && req.method === "PUT") {
           const body = (await req.json()) as { title?: string; content?: string };
           if (typeof body.content !== "string") return json({ error: "缺少正文 content" }, 400);
-          const saved = await docs.write({ name, title: body.title, content: body.content });
+          const saved = await ctx.docs.write({ name, title: body.title, content: body.content });
           if (config.docs.syncMode === "auto") {
             // 保存已落盘；标题改名后按新文件名同步，失败时保留文件并明确告知
             try {
-              await reingestDoc(saved.name);
+              await reingestDoc(saved.name, ctx);
             } catch (syncErr) {
               console.error(`[server] 自动同步失败：${saved.name}`, syncErr);
               return json(
@@ -225,22 +323,19 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
               );
             }
           }
-          return json(await docs.read(saved.name, await indexedIds()));
+          return json(await ctx.docs.read(saved.name, await indexedIds(ctx)));
         }
 
         if (parts.length === 1 && req.method === "DELETE") {
-          const meta = await docs.delete(name);
-          await pipeline.deleteDocument(meta.id);
+          const meta = await ctx.docs.delete(name);
+          await ctx.pipeline.deleteDocument(meta.id);
           return json({ ok: true });
         }
       }
     } catch (err) {
-      return docError(err);
+      return apiError(err);
     }
   }
-
-  // 非 API 路径走静态文件
-  if (!path.startsWith("/api/")) return await serveStatic(path);
 
   return json({ error: "Not found" }, 404);
 }

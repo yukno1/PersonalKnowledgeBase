@@ -13,6 +13,7 @@ export type {
   DocMeta,
   DocsSyncMode,
   EvaluationResult,
+  KnowledgeBaseInfo,
   RetrievedResult,
   SourceRef,
   StoreStats,

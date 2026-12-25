@@ -16,15 +16,15 @@ bun run electron        # 已有 dist/ 时直接启动桌面窗口
 
 bun run demo            # 或：命令行走手写主线跑通全链路（embedding 沿用当前配置）
 bun run demo <url>      # 可选：抓取一个静态网页（服务端渲染）
-bun test                # 44 个单元测试（含 2 个有模型才跑的真实推理回归）
+bun test                # 68 个单元测试（含 2 个有模型才跑的真实推理回归）
 bun run typecheck       # TypeScript 类型检查
 ```
 
-Web UI 含五个页面：抓取入库、知识库浏览、问答（带引用来源）、评估面板、设置（切换 engine/provider/store）。
+Web UI 含五个页面：问答（带引用来源）、知识库（概览/文档切换，支持新建/切换/重命名/删除知识库）、抓取、评估面板、设置（切换 engine/provider/store）。知识库页、抓取页、问答页各自独立选择知识库，选择结果持久保存在浏览器 `localStorage`。
 
-前置条件：embedding 只支持 **本地 ONNX 模型**（`onnx`，默认）或 **API**（`cloud` / `ollama`），没有免模型的哈希向量入口。应用/UI 默认 `engine=llamaindex` + `onnx` 本地语义模型（需手动放模型，见下节）；生成默认 `extractive`（无需 key），存储默认 `orama`。`demo` 固定用 `engine=handwritten` 演示手写主线，但 embedding 沿用当前配置，与 `server` 使用同一向量空间。
+前置条件：embedding 只支持 **本地 ONNX 模型**（`onnx`，默认）或 **API**（`cloud` / `ollama`），没有免模型的哈希向量入口。应用/UI 默认 `engine=llamaindex` + `onnx` 本地语义模型（需手动放模型，见下节）；生成默认 `extractive`（无需 key），存储默认 `orama`。配置全局共享于所有知识库。`demo` 固定用 `engine=handwritten` 演示手写主线，embedding 沿用当前配置，默认读写 `data/kb.orama`。
 
-> 注意：请先 `bun run build` 再 `bun run server`；`demo` 与 `server` 共用 `data/kb.orama` 索引，切换 embedding provider / 维度后须重建索引。
+> 注意：请先 `bun run build` 再 `bun run server`；切换 embedding provider / 维度后须重建所有知识库索引。
 
 ## 链路总览
 
@@ -65,9 +65,25 @@ fetch    Document/NodeParser/Embedding/Index      RRF       LLM    命中率
 | `STORE` | `orama` / `sqlite` |
 | `ENGINE` | `llamaindex`（默认）/ `handwritten`（原理学习回退入口） |
 
-**切换 `ENGINE` 不需要重建索引**：两条引擎共用同一份 `data/kb.orama` 与手写 RRF 混合检索；只有切换 embedding provider / 维度时才需要重建。
+**切换 `ENGINE` 不需要重建索引**：两条引擎共用每个知识库各自的向量索引与手写 RRF 混合检索；只有切换 embedding provider / 维度时才需要重建。
 
-**切换 embedding 模型/维度后必须重建索引**：`pipeline.rebuild()` 或直接删除 `data/kb.orama`。
+**切换 embedding 模型/维度后必须重建所有知识库索引**：在对应知识库点「清空索引」（`pipeline.rebuild()`）或删除 `data/kbs/<名称>/kb.orama` 后重新入库。
+
+## 多知识库
+
+每个知识库对应 `data/kbs/<知识库名称>/` 的一个文件夹，名称即文件夹名（允许中文，禁止 Windows 非法字符、系统保留名与大小写不敏感重名）；服务端扫描目录发现知识库，首次启动且目录为空时自动创建「默认知识库」。库内结构完整镜像原有单库布局：
+
+```
+data/kbs/<知识库名称>/
+├── kb.orama             # 该库独立 Orama 索引（相当于一个集合）
+└── docs/
+    ├── 笔记/*.md        # 本地新建笔记
+    └── 资料/*.md        # 网页抓取落盘
+```
+
+- **隔离**：服务端按库惰性缓存 `{ pipeline, docs }`，通过 `kb` 查询参数或 `X-KB-Name` 请求头定位；索引、统计、片段浏览、文档同步与清空索引天然按库隔离，`VectorStore` 契约与 RRF 算法保持不变。
+- **管理**：知识库页提供新建、切换、重命名（移动文件夹并同步更新各页面记住的选中项）、删除（二次确认，连该库文件夹整体删除）。
+- **页面选择**：知识库页（概览与文档共用）、抓取页、问答页各自独立选库；评估页标注最近一次问答所属的知识库。
 
 ## ONNX 本地语义嵌入（默认 provider）
 
@@ -94,7 +110,7 @@ data/models/Xenova/bge-small-zh-v1.5/
 - **WASM 注入**：transformers.js 在 Bun 下默认加载 native `onnxruntime-node`（有 segfault 记录），代码先把 `onnxruntime-web`（WASM）注入 `globalThis[Symbol.for("onnxruntime")]` 绕开它——保持零 native 依赖。v3.8.1 的 global ORT 分支不会填充 `supportedDevices`，因此传 `device:"auto"` 让 ORT Web 自己回落到 wasm（显式传 `"wasm"` 反而会报 Unsupported device）。
 - **离线**：`env.allowRemoteModels = false`，只读本地目录。
 - **CLS pooling + L2 归一化**：bge 取 `[CLS]` 位作整句向量；v3 的参数名是小写 `cls`，归一化后余弦相似度退化为点积。
-- **512 维**：切换模型或维度后须重建索引（删 `data/kb.orama` 重新抓取）。
+- **512 维**：切换模型或维度后须重建所有知识库索引（删 `data/kbs/<名称>/kb.orama` 重新抓取）。
 
 ## LlamaIndex 编排（默认引擎）
 
@@ -133,7 +149,7 @@ data/models/Xenova/bge-small-zh-v1.5/
 
 ## 测试
 
-`__tests__/` 下 8 个测试文件：
+`__tests__/` 下 9 个测试文件：
 
 - `cosine.test.ts` — 手写余弦相似度数值正确性。
 - `chunker.test.ts` — 三种分块策略边界。
@@ -143,6 +159,7 @@ data/models/Xenova/bge-small-zh-v1.5/
 - `security.test.ts` — SSRF 防护与评估诚实性回归。
 - `onnx.test.ts` — **ONNX provider 契约**（mock 模型验证懒加载单例/CLS+normalize/维度条数校验/缺失报错）+ 1 个真实推理回归（检测到本地模型才跑，验证 512 维与 L2 归一化）。
 - `llamaindex.test.ts` — 三适配层映射、引擎分派与 `ENGINE` 校验 + 1 个真实集成回归（检测到本地模型才跑，验证稳定 chunk ID、RRF 双路排名与 grounded 评估）。
+- `kb.test.ts` — 知识库名称校验、目录创建/列表/重命名/删除、路径越界防护与两库存储隔离。
 
 ## Web UI 与桌面壳（Electron）
 
@@ -160,7 +177,7 @@ data/models/Xenova/bge-small-zh-v1.5/
 
 **桌面窗口 UI**：保留原生标题栏（含最小化 / 最大化 / 关闭按钮），仅去掉 File/Edit/View/Window 默认菜单栏（`Menu.setApplicationMenu(null)`），减少一条无用的深色菜单条。底部状态栏左侧是「设置」入口，右侧显示后端连接状态与文档/片段/维度统计；侧边栏顶部的 `« / »` 按钮可折叠/展开（宽 224px ↔ 图标窄条 64px）。窗口拖动、按钮均由系统标题栏提供，无需 preload/IPC。
 
-**与桌面壳解耦的设计**：所有前后端通信都集中在 `src/mainview/api.ts`（同源相对路径 `fetch`）。桌面只是加载同一个 URL，所以五个组件一行都不用改。
+**与桌面壳解耦的设计**：所有前后端通信都集中在 `src/mainview/api.ts`（同源相对路径 `fetch`）。桌面只是加载同一个 URL，所以五个页面一行都不用改。
 
 ### 深色抬头与左上角倒角（视觉约定）
 
@@ -178,11 +195,12 @@ data/models/Xenova/bge-small-zh-v1.5/
 src/electron/main.cjs          # Electron 主进程（spawn Bun 后端 + 原生标题栏 + 生命周期）
 src/bun/server.ts              # HTTP API + 静态托管（Web UI 与桌面共用后端）
 src/bun/rag/engine.ts          # engine 分派：llamaindex / handwritten
+src/bun/rag/kb.ts              # 多知识库目录发现、名称校验与生命周期
 src/bun/rag/llamaindex/        # embedding / node-parser / vector-store 适配层 + pipeline
 src/mainview/
 ├── api.ts                     # 前后端通信（同源相对路径 fetch）
 ├── App.tsx / main.tsx / style.css
-└── components/                # UrlIngest / KnowledgeBase / Chat / EvalPanel / Settings
+└── components/                # UrlIngest / KnowledgeBase / Chat / EvalPanel / Settings / kb / docs
 src/shared/types.ts            # 前后端共享协议
 index.html / vite.config.ts    # 前端入口与构建配置
 ```

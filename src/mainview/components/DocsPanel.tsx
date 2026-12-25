@@ -9,9 +9,11 @@ import { docsInteractionReducer, initialInteractionState } from "./docs/state";
 import type { MarkdownViewMode } from "./MarkdownEditor";
 
 export default function DocsPanel({
+  kb,
   refreshKey,
   onChanged,
 }: {
+  kb: string;
   refreshKey: number;
   onChanged: () => void;
 }) {
@@ -74,7 +76,7 @@ export default function DocsPanel({
   }
 
   async function loadList(keepSelection = true) {
-    const items = await api.docs();
+    const items = await api.docs(kb);
     setList(items);
     if (
       !keepSelection ||
@@ -121,6 +123,7 @@ export default function DocsPanel({
         snapshot.name,
         snapshot.content,
         snapshot.title,
+        kb,
       );
       // 标题即文件名：改名后更新选中项，后续读取/删除/重新入库都用新文件名
       if (saved.name !== snapshot.name) choose(saved.name);
@@ -170,7 +173,7 @@ export default function DocsPanel({
   }, []);
 
   async function loadDetail(name: string) {
-    const doc = await api.doc(name);
+    const doc = await api.doc(name, kb);
     detailRef.current = doc;
     setDetail(doc);
     draftRef.current = doc.content;
@@ -205,9 +208,9 @@ export default function DocsPanel({
     beginOperation();
     setError(null);
     try {
-      const res = await api.reingestDoc(detail.name);
+      const res = await api.reingestDoc(detail.name, kb);
       setNotice(`已重新入库：${res.chunks} 个片段`);
-      const updated = await api.doc(detail.name);
+      const updated = await api.doc(detail.name, kb);
       detailRef.current = updated;
       setDetail(updated);
       await loadList();
@@ -223,7 +226,7 @@ export default function DocsPanel({
     beginOperation();
     setError(null);
     try {
-      const created = await api.createDoc();
+      const created = await api.createDoc(undefined, kb);
       await loadList(false);
       choose(created.name);
       detailRef.current = created;
@@ -254,7 +257,7 @@ export default function DocsPanel({
     beginOperation();
     setError(null);
     try {
-      await api.deleteDoc(detail.name);
+      await api.deleteDoc(detail.name, kb);
       detailRef.current = null;
       setDetail(null);
       draftRef.current = "";

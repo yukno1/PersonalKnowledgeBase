@@ -129,6 +129,11 @@ export interface EmbeddingProvider {
 /** Markdown 文档保存后与 RAG 索引的同步方式 */
 export type DocsSyncMode = "manual" | "auto";
 
+/** 知识库信息：名称即 data/kbs/ 下的文件夹名 */
+export interface KnowledgeBaseInfo {
+  name: string;
+}
+
 /** 文档所属目录：笔记为用户添加，资料为网页抓取 */
 export type DocFolder = "笔记" | "资料";
 

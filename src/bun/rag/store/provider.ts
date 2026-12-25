@@ -4,15 +4,16 @@
  */
 import type { AppConfig, VectorStore } from "../types";
 import { createOramaStore } from "./orama-store";
+import type { OramaStoreOptions } from "./orama-store";
 import { createSqliteStore } from "./sqlite-store";
 
-export function createStore(config: AppConfig): VectorStore {
+export function createStore(config: AppConfig, options: OramaStoreOptions = {}): VectorStore {
   switch (config.store) {
     case "sqlite":
       return createSqliteStore(config);
     case "orama":
     default:
-      return createOramaStore(config);
+      return createOramaStore(config, options);
   }
 }
 

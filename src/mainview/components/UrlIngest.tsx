@@ -10,9 +10,21 @@ import {
   CardTitle,
 } from "@/mainview/components/ui/card";
 import { Input } from "@/mainview/components/ui/input";
+import type { KnowledgeBaseInfo } from "../../shared/types";
 import { api } from "../api";
+import KbSelect from "./kb/KbSelect";
 
-export default function UrlIngest({ onIngested }: { onIngested: () => void }) {
+export default function UrlIngest({
+  kbs,
+  kb,
+  onKbChange,
+  onIngested,
+}: {
+  kbs: KnowledgeBaseInfo[];
+  kb: string;
+  onKbChange: (name: string) => void;
+  onIngested: () => void;
+}) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -24,10 +36,10 @@ export default function UrlIngest({ onIngested }: { onIngested: () => void }) {
     setResult(null);
     setError(null);
     try {
-      const res = await api.ingest(url.trim());
+      const res = await api.ingest(url.trim(), kb);
       setResult(
         `入库成功：《${res.title}》— ${res.chunks} 个片段` +
-          (res.docFile ? `；Markdown 已保存到 data/docs/${res.docFile}` : ""),
+          (res.docFile ? `；Markdown 已保存到 data/kbs/${kb}/docs/${res.docFile}` : ""),
       );
       onIngested();
     } catch (e) {
@@ -45,8 +57,12 @@ export default function UrlIngest({ onIngested }: { onIngested: () => void }) {
           输入静态网页 URL，抓取正文 → 分块 → 向量化 → 存入知识库
         </CardDescription>
       </CardHeader>
-      <CardContent>
-        <div className="flex gap-2">
+        <CardContent>
+          <div className="mb-4 flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">目标知识库</span>
+            <KbSelect kbs={kbs} value={kb} onChange={onKbChange} />
+          </div>
+          <div className="flex gap-2">
           <Input
             value={url}
             onChange={(e) => setUrl(e.target.value)}

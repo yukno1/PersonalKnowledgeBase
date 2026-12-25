@@ -94,7 +94,7 @@ export default function Settings({
       <CardHeader>
         <CardTitle>设置</CardTitle>
         <CardDescription>
-          切换引擎、模型与存储实现（切换模型/维度需重建索引）
+          切换引擎、模型与存储实现（所有知识库共用，切换模型/维度需重建各库索引）
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -193,12 +193,12 @@ export default function Settings({
         <Separator className="my-6" />
         <div className="space-y-3 text-sm text-muted-foreground">
           <p>
-            两种 RAG 引擎共用同一份向量索引与手写 RRF 混合检索，切换 engine
+            两种 RAG 引擎共用每库各自的向量索引与手写 RRF 混合检索，切换 engine
             无需重建索引；handwritten 为原理学习回退入口。
           </p>
           <p>
             Markdown 同步方式：manual
-            只保存文件，需在「文档」页点「重新入库」才会更新问答；auto
+            只保存文件，需在知识库页「文档」视图点「重新入库」才会更新问答；auto
             在保存时自动重新分块并向量化（本地 ONNX 模型下会稍慢）。
           </p>
           {onnxHint && (

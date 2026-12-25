@@ -11,8 +11,9 @@ import {
   CardTitle,
 } from "@/mainview/components/ui/card";
 import { Input } from "@/mainview/components/ui/input";
-import type { AnswerWithSources } from "../../shared/types";
+import type { AnswerWithSources, KnowledgeBaseInfo } from "../../shared/types";
 import { api } from "../api";
+import KbSelect from "./kb/KbSelect";
 
 const SUGGESTIONS = [
   "RAG 相比只用一个大模型有什么优势？",
@@ -20,9 +21,15 @@ const SUGGESTIONS = [
 ];
 
 export default function Chat({
+  kbs,
+  kb,
+  onKbChange,
   onEval,
 }: {
-  onEval: (e: AnswerWithSources) => void;
+  kbs: KnowledgeBaseInfo[];
+  kb: string;
+  onKbChange: (name: string) => void;
+  onEval: (e: AnswerWithSources, kb: string) => void;
 }) {
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<AnswerWithSources | null>(null);
@@ -36,9 +43,9 @@ export default function Chat({
     setError(null);
     setResult(null);
     try {
-      const res = await api.ask(text);
+      const res = await api.ask(text, kb);
       setResult(res);
-      onEval(res);
+      onEval(res, kb);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -56,6 +63,10 @@ export default function Chat({
           </CardDescription>
         </CardHeader>
         <CardContent>
+          <div className="mb-4 flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">检索知识库</span>
+            <KbSelect kbs={kbs} value={kb} onChange={onKbChange} />
+          </div>
           <div className="flex gap-2">
             <Input
               value={question}

@@ -23,7 +23,7 @@ import type {
 export default function EvalPanel({
   lastEval,
 }: {
-  lastEval: AnswerWithSources | null;
+  lastEval: (AnswerWithSources & { kb?: string }) | null;
 }) {
   const ev: EvaluationResult | undefined = lastEval?.evaluation;
   const retrieved: RetrievedResult[] = lastEval?.retrieved ?? [];
@@ -35,6 +35,7 @@ export default function EvalPanel({
           <CardTitle>评估面板</CardTitle>
           <CardDescription>
             每次问答自动记录：命中率、引用溯源、检索召回明细
+            {lastEval?.kb ? `（来自知识库「${lastEval.kb}」）` : ""}
           </CardDescription>
         </CardHeader>
         <CardContent>

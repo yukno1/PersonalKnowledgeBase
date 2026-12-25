@@ -33,13 +33,11 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # Finder (MacOS) folder config
 .DS_Store
 
-# 本地知识库数据（含索引与可能含 API key 的配置，均不入库）
+# 本地知识库数据（每个知识库一个文件夹，含各自索引与 Markdown 文档，不入库）
+data/kbs/
 data/kb.orama
 data/kb.sqlite
 data/config.json
-
-# 抓取与编辑生成的 Markdown 文档（本地数据，不入库）
-data/docs/
 
 # ONNX 本地模型文件（体积大，用户手动放置，不入库）
 data/models/
