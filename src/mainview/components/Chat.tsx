@@ -38,7 +38,7 @@ export default function Chat({
 
   async function handleAsk(q?: string) {
     const text = (q ?? question).trim();
-    if (!text) return;
+    if (!text || !kb) return;
     setBusy(true);
     setError(null);
     setResult(null);
@@ -72,12 +72,13 @@ export default function Chat({
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void handleAsk()}
-              placeholder="输入你的问题…"
+              placeholder={kb ? "输入你的问题…" : "请先在「知识库」页新建知识库"}
+              disabled={!kb}
               className="flex-1"
             />
             <Button
               onClick={() => void handleAsk()}
-              disabled={busy || !question.trim()}
+              disabled={!kb || busy || !question.trim()}
             >
               <Send />
               {busy ? "思考中…" : "提问"}
@@ -89,6 +90,7 @@ export default function Chat({
                 key={s}
                 variant="secondary"
                 size="sm"
+                disabled={!kb}
                 onClick={() => {
                   setQuestion(s);
                   void handleAsk(s);

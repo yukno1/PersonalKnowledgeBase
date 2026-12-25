@@ -8,6 +8,7 @@
  */
 import { loadConfig } from "./rag/config";
 import { htmlToDocument } from "./rag/ingest/extract";
+import { createKnowledgeBaseManager, DEFAULT_KB_PATHS } from "./rag/kb";
 import { createPipeline } from "./rag/pipeline";
 
 const SAMPLE_HTML = `
@@ -32,7 +33,12 @@ async function main() {
   console.log("=== 配置（demo 走 handwritten 演示原理，embedding 沿用当前配置）===");
   console.log(`engine=${config.engine} embedding=${config.embedding.provider} 维度=${config.embedding.dimension} store=${config.store} llm=${config.llm.provider}`);
 
-  const pipeline = createPipeline(config);
+  // demo 与 server 共用默认知识库目录（索引与 Markdown 均在 data/kbs/<默认知识库>/ 下）
+  createKnowledgeBaseManager().ensureDefault();
+  const pipeline = createPipeline(config, {
+    docsDir: DEFAULT_KB_PATHS.docsDir,
+    indexFile: DEFAULT_KB_PATHS.indexFile,
+  });
 
   // 1) 入库：内置样例 or 抓取 URL
   const urlArg = process.argv[2];

@@ -2,7 +2,7 @@
  * 多知识库目录管理与隔离测试：全部在临时目录内运行，绝不触碰生产 data/。
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DEFAULT_CONFIG } from "../config";
@@ -10,6 +10,8 @@ import { createDocsStore } from "../docs";
 import {
   createKnowledgeBaseManager,
   DEFAULT_KB_NAME,
+  DEFAULT_KB_PATHS,
+  isValidKbName,
   KbError,
   validateKbName,
 } from "../kb";
@@ -53,7 +55,13 @@ describe("知识库名称校验", () => {
       123,
     ]) {
       expect(() => validateKbName(bad)).toThrow(KbError);
+      expect(isValidKbName(bad)).toBe(false);
     }
+  });
+
+  test("默认路径常量与管理器解析结果一致（demo/docs/store 单一来源）", () => {
+    const manager = createKnowledgeBaseManager();
+    expect(DEFAULT_KB_PATHS).toEqual(manager.paths(DEFAULT_KB_NAME));
   });
 });
 
@@ -87,6 +95,14 @@ describe("知识库目录生命周期", () => {
     const manager = createKnowledgeBaseManager(root);
     expect(() => manager.paths("../outside")).toThrow(KbError);
     expect(() => manager.paths("a/b")).toThrow(KbError);
+  });
+
+  test("目录发现忽略隐藏目录与不合法名称目录", () => {
+    const manager = createKnowledgeBaseManager(root);
+    manager.create("正常库");
+    mkdirSync(path.join(root, ".hidden"));
+    // Windows 不允许用非法文件名建目录，这里只验证隐藏目录过滤与合法名判定
+    expect(manager.list()).toEqual(["正常库"]);
   });
 });
 

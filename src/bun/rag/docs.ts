@@ -1,5 +1,5 @@
 /**
- * Markdown 文档存储：data/docs/{笔记,资料}/*.md 与历史根目录 *.md 的唯一入口。
+ * Markdown 文档存储：默认知识库 data/kbs/<默认知识库>/docs/{笔记,资料}/*.md 与历史根目录 *.md 的唯一入口。
  *
  * - 新文档按来源分目录：用户笔记写入 `笔记/`，网页抓取写入 `资料/`，文件名 `<安全标题>.md`，
  *   同名冲突在扩展名前追加 1、2、3…，不再附加 documentId 前缀；
@@ -10,7 +10,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { projectPath } from "./paths";
+import { DEFAULT_KB_PATHS } from "./kb";
 import type { DocDetail, DocFolder, DocMeta, Document } from "./types";
 
 const DOC_FOLDERS: readonly DocFolder[] = ["笔记", "资料"];
@@ -26,7 +26,7 @@ export class DocsError extends Error {
 }
 
 export interface DocsStoreOptions {
-  /** 文档目录，默认 data/docs；测试可注入临时目录 */
+  /** 文档目录，默认指向默认知识库的 docs/；测试可注入临时目录 */
   dir?: string;
 }
 
@@ -187,9 +187,9 @@ function writeAtomic(file: string, text: string): void {
   }
 }
 
-/** 创建 docs 存储；dir 省略时固定解析为项目根下的 data/docs */
+/** 创建 docs 存储；dir 省略时固定解析为默认知识库目录 */
 export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
-  const dir = options.dir ?? projectPath("data/docs");
+  const dir = options.dir ?? DEFAULT_KB_PATHS.docsDir;
 
   function ensureDir(): void {
     mkdirSync(dir, { recursive: true });

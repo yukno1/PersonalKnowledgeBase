@@ -12,7 +12,7 @@
  * 与 evaluate.ts 的 grounded 评估契约；LlamaIndex 的 QueryEngine 不参与输出。
  */
 import { Document as LiDocument, Settings, VectorStoreIndex } from "llamaindex";
-import type { AppConfig, ChatMessage, Document, StoreStats, VectorStore } from "../types";
+import type { AppConfig, ChatMessage, Document, PipelineDeps, StoreStats } from "../types";
 import type { Pipeline } from "../pipeline";
 import { fetchHtml, makeDocumentStub } from "../ingest/fetcher";
 import { extractWithMarkdown } from "../ingest/extract";
@@ -26,16 +26,7 @@ import { OnnxEmbeddingAdapter } from "./embedding";
 import { HandwrittenChunkNodeParser } from "./node-parser";
 import { LlamaIndexVectorStoreBridge } from "./vector-store";
 
-export interface LlamaIndexPipelineDeps {
-  /** 注入自定义 VectorStore（测试用临时索引，避免碰生产 data/kb.orama） */
-  store?: VectorStore;
-  /** 自定义索引文件路径（多知识库每库一个索引） */
-  indexFile?: string;
-  /** 自定义 Markdown 目录（多知识库每库一个 docs 目录） */
-  docsDir?: string;
-}
-
-export function createLlamaIndexPipeline(config: AppConfig, deps: LlamaIndexPipelineDeps = {}): Pipeline {
+export function createLlamaIndexPipeline(config: AppConfig, deps: PipelineDeps = {}): Pipeline {
   const docs = createDocsStore(deps.docsDir ? { dir: deps.docsDir } : {});
   const store = deps.store ?? createStore(config, { indexFile: deps.indexFile });
   const embedModel = new OnnxEmbeddingAdapter(config);

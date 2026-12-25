@@ -15,6 +15,13 @@ import { projectPath } from "./paths";
 export const DEFAULT_KB_NAME = "默认知识库";
 export const DEFAULT_KB_ROOT = projectPath("data/kbs");
 
+/** 默认知识库路径：demo 与 docs/orama-store 的缺省路径都从这里派生（SSOT） */
+export const DEFAULT_KB_PATHS: KbPaths = {
+  root: path.join(DEFAULT_KB_ROOT, DEFAULT_KB_NAME),
+  docsDir: path.join(DEFAULT_KB_ROOT, DEFAULT_KB_NAME, "docs"),
+  indexFile: path.join(DEFAULT_KB_ROOT, DEFAULT_KB_NAME, "kb.orama"),
+};
+
 export type KbErrorCode = "INVALID_KB_NAME" | "KB_NOT_FOUND" | "KB_EXISTS";
 
 export class KbError extends Error {
@@ -74,6 +81,16 @@ export function validateKbName(raw: unknown): string {
   return name;
 }
 
+/** 是否为合法知识库名称（供目录发现时过滤外部非法目录） */
+export function isValidKbName(raw: unknown): boolean {
+  try {
+    validateKbName(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 构造管理器；测试传入临时 root 以隔离生产 data/ */
 export function createKnowledgeBaseManager(root = DEFAULT_KB_ROOT): KnowledgeBaseManager {
   const rootAbs = path.resolve(root);
@@ -81,7 +98,7 @@ export function createKnowledgeBaseManager(root = DEFAULT_KB_ROOT): KnowledgeBas
   function list(): string[] {
     if (!existsSync(rootAbs)) return [];
     return readdirSync(rootAbs, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+      .filter((entry) => entry.isDirectory() && isValidKbName(entry.name))
       .map((entry) => entry.name)
       .sort((a, b) => a.localeCompare(b, "zh-CN"));
   }

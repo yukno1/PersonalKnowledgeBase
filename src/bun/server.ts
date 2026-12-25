@@ -5,14 +5,16 @@
  * 渲染进程可改成通过 RPC 调用同一套 pipeline 方法，UI 组件无需改动。
  *
  * 多知识库：data/kbs/<名称>/ 每个目录独立持有一份 Orama 索引与 docs/ Markdown，
- * 服务端按名称惰性缓存 { pipeline, docs }；请求通过 kb 参数或 X-KB-Name 头指定库。
+ * 服务端按名称惰性缓存 { pipeline, docs }；请求统一通过 URL 编码的 ?kb= 指定库
+ * （省略时回退排序首库）。知识库变更与配置重建走独占门控。
  *
  * 安全：只绑定回环地址、不开通配符 CORS、API key 永不出现在响应里。
  */
+import { createKbGate } from "./kb-gate";
 import { loadConfig, saveConfig, readConfigFile } from "./rag/config";
 import { createDocsStore, DocsError } from "./rag/docs";
 import { createEnginePipeline } from "./rag/engine";
-import { createKnowledgeBaseManager, KbError } from "./rag/kb";
+import { createKnowledgeBaseManager, KbError, validateKbName } from "./rag/kb";
 import { projectPath } from "./rag/paths";
 import type { Pipeline } from "./rag/pipeline";
 import type { AppConfig } from "./rag/types";
@@ -24,6 +26,7 @@ type KbContext = {
 
 const kbManager = createKnowledgeBaseManager();
 const kbCache = new Map<string, KbContext>();
+const gate = createKbGate();
 let config: AppConfig = loadConfig();
 
 // 首次启动且没有任何知识库时创建默认库；运行中删空则保持空列表由 UI 引导新建
@@ -45,16 +48,19 @@ function error(err: unknown): Response {
   return json({ error: message }, 500);
 }
 
-/** 参数类错误返回 400/404/409，其余沿用 500 */
+/** 参数类错误返回 400/404/409，其余沿用 500；每类错误只打一次日志 */
 function apiError(err: unknown): Response {
   if (err instanceof KbError) {
     const status = err.code === "INVALID_KB_NAME" ? 400 : err.code === "KB_NOT_FOUND" ? 404 : 409;
+    console.warn(`[server] 请求被拒绝 (${status} ${err.code})：${err.message}`);
     return json({ error: err.message, code: err.code }, status);
   }
   if (err instanceof DocsError && err.code === "INVALID_DOC_NAME") {
+    console.warn(`[server] 请求被拒绝 (400 ${err.code})：${err.message}`);
     return json({ error: err.message, code: err.code }, 400);
   }
   if (err instanceof DocsError && err.code === "DOC_NOT_FOUND") {
+    console.warn(`[server] 请求被拒绝 (404 ${err.code})：${err.message}`);
     return json({ error: err.message, code: err.code }, 404);
   }
   return error(err);
@@ -69,11 +75,12 @@ function publicConfig(c: AppConfig): Record<string, unknown> {
   };
 }
 
-/** 按知识库名称查找已存在目录（大小写不敏感） */
+/** 按知识库名称查找已存在目录（先校验名称合法性，再大小写不敏感匹配） */
 function findKb(raw: string): string {
-  const target = raw.trim().toLowerCase();
+  const clean = validateKbName(raw);
+  const target = clean.toLowerCase();
   const found = kbManager.list().find((name) => name.toLowerCase() === target);
-  if (!found) throw new KbError("KB_NOT_FOUND", `知识库「${raw}」不存在`);
+  if (!found) throw new KbError("KB_NOT_FOUND", `知识库「${clean}」不存在`);
   return found;
 }
 
@@ -109,19 +116,14 @@ function getKb(raw: string): { name: string; ctx: KbContext } {
   return { name, ctx };
 }
 
-/** 从 URL 查询参数或请求头解析目标知识库 */
-function resolveKb(req: Request, url: URL): { name: string; ctx: KbContext } {
-  let raw = url.searchParams.get("kb");
-  const header = req.headers.get("x-kb-name");
-  if (!raw && header) {
-    try {
-      raw = decodeURIComponent(header);
-    } catch {
-      throw new KbError("INVALID_KB_NAME", "非法知识库名称编码");
-    }
-  }
-  if (!raw) throw new KbError("INVALID_KB_NAME", "缺少知识库名称（kb）");
-  return getKb(raw);
+/** 从 URL 查询参数解析目标知识库；省略时回退排序首库（与前端 reconcile 一致） */
+function resolveKb(url: URL): { name: string; ctx: KbContext } {
+  const raw = url.searchParams.get("kb");
+  if (raw) return getKb(raw);
+  const names = kbManager.list();
+  const first = names[0];
+  if (!first) throw new KbError("KB_NOT_FOUND", "暂无知识库，请先在「知识库」页新建");
+  return getKb(first);
 }
 
 /** 当前向量索引中的文档 ID 集合，用于计算 md 文件的同步状态 */
@@ -162,6 +164,26 @@ function guessContentType(path: string): string {
   return "application/octet-stream";
 }
 
+/** 会改变知识库目录或全局配置的操作必须独占执行 */
+function isExclusive(req: Request, path: string): boolean {
+  return (
+    (path === "/api/config" && req.method === "POST") ||
+    (path === "/api/kbs" && req.method === "POST") ||
+    (path === "/api/kbs/rename" && req.method === "POST") ||
+    (path.startsWith("/api/kbs/") && req.method === "DELETE")
+  );
+}
+
+async function runApi(req: Request, path: string, url: URL): Promise<Response> {
+  if (isExclusive(req, path)) return await gate.runExclusive(() => route(req, path, url));
+  const lease = await gate.acquire();
+  try {
+    return await route(req, path, url);
+  } finally {
+    lease.release();
+  }
+}
+
 const server = Bun.serve({
   port: PORT,
   hostname: HOST,
@@ -169,15 +191,21 @@ const server = Bun.serve({
     const started = performance.now();
     const url = new URL(req.url);
     const path = url.pathname;
+    if (!path.startsWith("/api/")) {
+      try {
+        return await serveStatic(path);
+      } catch (err) {
+        return error(err);
+      }
+    }
     try {
-      const res = await route(req, path, url);
-      const ms = Math.round(performance.now() - started);
-      if (path.startsWith("/api/")) console.log(`[server] ${req.method} ${path} → ${res.status} (${ms}ms)`);
+      const res = await runApi(req, path, url);
+      console.log(`[server] ${req.method} ${path} → ${res.status} (${Math.round(performance.now() - started)}ms)`);
       return res;
     } catch (err) {
-      const ms = Math.round(performance.now() - started);
-      console.error(`[server] ${req.method} ${path} → 500 (${ms}ms)`, err);
-      return apiError(err);
+      const res = apiError(err);
+      console.log(`[server] ${req.method} ${path} → ${res.status} (${Math.round(performance.now() - started)}ms)`);
+      return res;
     }
   },
 });
@@ -233,7 +261,7 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
   if (!path.startsWith("/api/")) return await serveStatic(path);
 
   // 以下接口均作用于请求指定的知识库
-  const { ctx } = resolveKb(req, url);
+  const { ctx } = resolveKb(url);
 
   // GET /api/stats
   if (path === "/api/stats" && req.method === "GET") return json(await ctx.pipeline.stats());

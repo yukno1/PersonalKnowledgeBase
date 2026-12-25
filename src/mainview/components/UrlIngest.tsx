@@ -31,7 +31,7 @@ export default function UrlIngest({
   const [error, setError] = useState<string | null>(null);
 
   async function handleIngest() {
-    if (!url.trim()) return;
+    if (!url.trim() || !kb) return;
     setBusy(true);
     setResult(null);
     setError(null);
@@ -67,12 +67,13 @@ export default function UrlIngest({
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && void handleIngest()}
-            placeholder="https://example.com/article"
+            placeholder={kb ? "https://example.com/article" : "请先在「知识库」页新建知识库"}
+            disabled={!kb}
             className="flex-1"
           />
           <Button
             onClick={() => void handleIngest()}
-            disabled={busy || !url.trim()}
+            disabled={!kb || busy || !url.trim()}
           >
             <Download />
             {busy ? "抓取中…" : "抓取并入库"}

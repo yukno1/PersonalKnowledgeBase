@@ -11,7 +11,8 @@
 import { create, insertMultiple, remove, save, load, search, count, getByID } from "@orama/orama";
 import type { AnyOrama } from "@orama/orama";
 import type { AppConfig, Chunk, SearchHit, StoredChunk, StoreStats, VectorStore } from "../types";
-import { fileExists, projectPath } from "../paths";
+import { DEFAULT_KB_PATHS } from "../kb";
+import { fileExists } from "../paths";
 
 interface OramaState {
   raw: unknown;             // Orama save() 的序列化索引
@@ -22,12 +23,12 @@ interface OramaState {
 type OramaDb = ReturnType<typeof create>;
 
 export interface OramaStoreOptions {
-  /** 自定义索引文件路径；缺省用项目 data/kb.orama。测试传入临时目录避免污染生产索引。 */
+  /** 自定义索引文件路径；缺省用默认知识库的 kb.orama。测试传入临时目录避免污染生产索引。 */
   indexFile?: string;
 }
 
 export function createOramaStore(config: AppConfig, options: OramaStoreOptions = {}): VectorStore {
-  const indexFile = options.indexFile ?? projectPath("data/kb.orama");
+  const indexFile = options.indexFile ?? DEFAULT_KB_PATHS.indexFile;
   const dimension = config.embedding.dimension;
   let db: OramaDb | null = null;
   let chunkMeta: Array<{ id: string; documentId: string }> = [];

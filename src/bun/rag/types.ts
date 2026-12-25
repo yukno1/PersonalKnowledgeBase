@@ -134,6 +134,16 @@ export interface KnowledgeBaseInfo {
   name: string;
 }
 
+/** 两条 pipeline 共享的依赖注入点（多知识库按库指定目录与索引，测试注入临时 store） */
+export interface PipelineDeps {
+  /** 自定义 Markdown 目录（多知识库每库一个 docs 目录） */
+  docsDir?: string;
+  /** 自定义索引文件路径（多知识库每库一个索引） */
+  indexFile?: string;
+  /** 注入自定义 VectorStore（测试用临时索引，避免碰生产索引） */
+  store?: VectorStore;
+}
+
 /** 文档所属目录：笔记为用户添加，资料为网页抓取 */
 export type DocFolder = "笔记" | "资料";
 

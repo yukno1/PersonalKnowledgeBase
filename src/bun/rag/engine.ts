@@ -5,8 +5,8 @@
  * （createHybridRetriever / buildMessages / createLLMProvider / evaluateAnswer），
  * 因此切换 engine 不需要重建索引。
  */
-import type { AppConfig } from "./types";
-import type { Pipeline, PipelineDeps } from "./pipeline";
+import type { AppConfig, PipelineDeps } from "./types";
+import type { Pipeline } from "./pipeline";
 import { createPipeline } from "./pipeline";
 import { createLlamaIndexPipeline } from "./llamaindex/pipeline";
 

@@ -121,14 +121,14 @@ function spawnServer() {
   return child;
 }
 
-/** 等待后端就绪：轮询与知识库无关的 /api/kbs；超时或子进程提前退出则失败 */
+/** 等待后端就绪：轮询 /api/stats（新旧后端均可用，省略 kb 时回退默认库）；超时或子进程提前退出则失败 */
 async function waitUntilReady(child) {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
     if (child && (child.exitCode !== null || child.signalCode !== null)) {
       throw new Error(`后端进程提前退出（code=${child.exitCode}, signal=${child.signalCode}）`);
     }
-    const { ok } = await probe(`${BASE_URL}/api/kbs`, 1000);
+    const { ok } = await probe(`${BASE_URL}/api/stats`, 1000);
     if (ok) return true;
     await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
   }
@@ -185,7 +185,7 @@ function createWindow() {
 async function bootstrap() {
   errorShown = false; // 每次启动流程独立计算错误弹窗
   // 1) 探测已有服务（例如用户已手动 bun run dev）
-  const existing = await probe(`${BASE_URL}/api/kbs`, 1000);
+  const existing = await probe(`${BASE_URL}/api/stats`, 1000);
   if (existing.ok) {
     console.log(`[electron] 复用已有服务：${BASE_URL}`);
   } else {

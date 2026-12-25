@@ -44,7 +44,7 @@ bun run typecheck      # tsc --noEmit
 
 1. **密钥安全**：`GET /api/config` 掩码 `apiKey`；`POST /api/config` 忽略前端传来的 key，沿用磁盘/环境变量值；来自 env 的 key 不落盘（`saveConfig`）。API key 不硬编码、不出现在响应与日志中。服务仅绑定 `127.0.0.1`，不开通配符 CORS。
 2. **抓取安全**：网页抓取继续走 `fetcher.ts` 的 SSRF / robots / 限速校验，不要用 LlamaIndex `WebReader` 绕过；文档文件名校验与目录穿越防护在 `docs.ts` 的 `splitDocName` / `resolveSafe`，静态服务也拦截 `..`。
-3. **索引与配置**：配置全局共享；切换 `engine` 不需要重建索引；切换 embedding provider / 维度或 `store` 必须重建**所有知识库**索引（删除对应 `data/kbs/<名称>/kb.orama` 或调用 `pipeline.rebuild()`）。`demo` 固定 `engine=handwritten`，embedding 沿用当前配置，默认读写 `data/kb.orama`。
+3. **索引与配置**：配置全局共享；切换 `engine` 不需要重建索引；切换 embedding provider / 维度或 `store` 必须重建**所有知识库**索引（删除对应 `data/kbs/<名称>/kb.orama` 或调用 `pipeline.rebuild()`）。`demo` 固定 `engine=handwritten`，embedding 沿用当前配置，默认读写默认知识库目录 `data/kbs/默认知识库/`（缺省路径统一由 `kb.ts` 的 `DEFAULT_KB_PATHS` 派生），与 `server` 共享向量空间。
 4. **ONNX 嵌入**：`embed/onnx.ts` 懒加载单例，必须先把 `onnxruntime-web` WASM 注入 `globalThis[Symbol.for("onnxruntime")]` 以避开 `onnxruntime-node`；保持 `env.allowRemoteModels = false`、离线只读 `data/models/`、`device: "auto"`、CLS pooling + L2 归一化。模型缺失时给明确路径提示，不降级、不影响其他功能。
 5. **LlamaIndex 边界**：锁定 `0.12.1`；不用 `QueryEngine` / `ResponseSynthesizer` 生成（保留 `[编号]` 引用与 grounded 评估），`ask()` 取问题向量后仍交给手写 RRF；入库显式调用 `nodeParser.getNodesFromDocuments()` 再 `index.insertNodes()`，不依赖私有默认 parser。
 6. **Markdown 文档同步**：每个知识库的 `data/kbs/<名称>/docs/{笔记,资料}/*.md` 由其 `docs.ts` 实例独占读写；文件头逐行 key/value（不用 YAML 解析器），`syncedHash` 为正文 FNV-1a 哈希，仅在对应索引同步成功后回写；保存按标题改名时先原子落盘再删旧文件，失败需返回 `saved: true` 并说明同步失败。知识库名称即文件夹名，必须经过 `kb.ts` 的 `validateKbName` 与 `paths()` 路径范围校验；重命名/删除前先关闭服务端缓存的实例。

@@ -73,6 +73,7 @@ export default function KnowledgeBase({
   const [renaming, setRenaming] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey 用于触发统计与片段列表重新拉取
   useEffect(() => {
@@ -132,13 +133,14 @@ export default function KnowledgeBase({
 
   async function handleDelete() {
     setDeleting(true);
+    setDeleteError(null);
     try {
       await api.deleteKb(kb);
       setDeleteOpen(false);
       await onKbDeleted(kb);
       onViewChange("overview");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setDeleteError(e instanceof Error ? e.message : String(e));
     } finally {
       setDeleting(false);
     }
@@ -180,7 +182,10 @@ export default function KnowledgeBase({
               size="sm"
               disabled={!kb}
               className="text-destructive hover:text-destructive"
-              onClick={() => setDeleteOpen(true)}
+              onClick={() => {
+                setDeleteError(null);
+                setDeleteOpen(true);
+              }}
             >
               <Trash2 />
               删除
@@ -196,6 +201,12 @@ export default function KnowledgeBase({
           </Tabs>
         </CardContent>
       </Card>
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
 
       {kbs.length === 0 ? (
         <Card>
@@ -225,11 +236,6 @@ export default function KnowledgeBase({
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {error && (
-                <Alert variant="destructive" className="mb-4">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              )}
               <div className="grid grid-cols-3 gap-4">
                 <Stat label="文档数" value={stats?.documents ?? "—"} />
                 <Stat label="片段数" value={stats?.chunks ?? "—"} />
@@ -365,6 +371,11 @@ export default function KnowledgeBase({
               此操作不可撤销，将删除 data/kbs/{kb}/ 整个文件夹，包括其中所有 Markdown 文档与向量索引。
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteError && (
+            <Alert variant="destructive">
+              <AlertDescription>{deleteError}</AlertDescription>
+            </Alert>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction

@@ -16,13 +16,13 @@ bun run electron        # 已有 dist/ 时直接启动桌面窗口
 
 bun run demo            # 或：命令行走手写主线跑通全链路（embedding 沿用当前配置）
 bun run demo <url>      # 可选：抓取一个静态网页（服务端渲染）
-bun test                # 68 个单元测试（含 2 个有模型才跑的真实推理回归）
+bun test                # 73 个单元测试（含 2 个有模型才跑的真实推理回归）
 bun run typecheck       # TypeScript 类型检查
 ```
 
 Web UI 含五个页面：问答（带引用来源）、知识库（概览/文档切换，支持新建/切换/重命名/删除知识库）、抓取、评估面板、设置（切换 engine/provider/store）。知识库页、抓取页、问答页各自独立选择知识库，选择结果持久保存在浏览器 `localStorage`。
 
-前置条件：embedding 只支持 **本地 ONNX 模型**（`onnx`，默认）或 **API**（`cloud` / `ollama`），没有免模型的哈希向量入口。应用/UI 默认 `engine=llamaindex` + `onnx` 本地语义模型（需手动放模型，见下节）；生成默认 `extractive`（无需 key），存储默认 `orama`。配置全局共享于所有知识库。`demo` 固定用 `engine=handwritten` 演示手写主线，embedding 沿用当前配置，默认读写 `data/kb.orama`。
+前置条件：embedding 只支持 **本地 ONNX 模型**（`onnx`，默认）或 **API**（`cloud` / `ollama`），没有免模型的哈希向量入口。应用/UI 默认 `engine=llamaindex` + `onnx` 本地语义模型（需手动放模型，见下节）；生成默认 `extractive`（无需 key），存储默认 `orama`。配置全局共享于所有知识库。`demo` 固定用 `engine=handwritten` 演示手写主线，embedding 沿用当前配置，与 `server` 共享默认知识库目录 `data/kbs/默认知识库/`（索引与 Markdown 默认路径均由 `kb.ts` 的 `DEFAULT_KB_PATHS` 派生）。
 
 > 注意：请先 `bun run build` 再 `bun run server`；切换 embedding provider / 维度后须重建所有知识库索引。
 
@@ -81,7 +81,7 @@ data/kbs/<知识库名称>/
     └── 资料/*.md        # 网页抓取落盘
 ```
 
-- **隔离**：服务端按库惰性缓存 `{ pipeline, docs }`，通过 `kb` 查询参数或 `X-KB-Name` 请求头定位；索引、统计、片段浏览、文档同步与清空索引天然按库隔离，`VectorStore` 契约与 RRF 算法保持不变。
+- **隔离**：服务端按库惰性缓存 `{ pipeline, docs }`，统一通过 URL 编码的 `?kb=` 定位（省略时回退排序首库，兼容旧客户端）；重命名/删除与配置重建经 `src/bun/kb-gate.ts` 独占门控排空在途请求。索引、统计、片段浏览、文档同步与清空索引天然按库隔离，`VectorStore` 契约与 RRF 算法保持不变。
 - **管理**：知识库页提供新建、切换、重命名（移动文件夹并同步更新各页面记住的选中项）、删除（二次确认，连该库文件夹整体删除）。
 - **页面选择**：知识库页（概览与文档共用）、抓取页、问答页各自独立选库；评估页标注最近一次问答所属的知识库。
 
@@ -149,9 +149,10 @@ data/models/Xenova/bge-small-zh-v1.5/
 
 ## 测试
 
-`__tests__/` 下 9 个测试文件：
+`src/bun/rag/__tests__/` 下 10 个测试文件：
 
 - `cosine.test.ts` — 手写余弦相似度数值正确性。
+- `docs.test.ts` — Markdown 文档目录读写、安全文件名与 `syncedHash` 同步标记。
 - `chunker.test.ts` — 三种分块策略边界。
 - `hybrid.test.ts` — RRF 融合计算与排序（用内存假 store）。
 - `prompt.test.ts` — 上下文编号、引用抽取、空结果。
@@ -160,6 +161,8 @@ data/models/Xenova/bge-small-zh-v1.5/
 - `onnx.test.ts` — **ONNX provider 契约**（mock 模型验证懒加载单例/CLS+normalize/维度条数校验/缺失报错）+ 1 个真实推理回归（检测到本地模型才跑，验证 512 维与 L2 归一化）。
 - `llamaindex.test.ts` — 三适配层映射、引擎分派与 `ENGINE` 校验 + 1 个真实集成回归（检测到本地模型才跑，验证稳定 chunk ID、RRF 双路排名与 grounded 评估）。
 - `kb.test.ts` — 知识库名称校验、目录创建/列表/重命名/删除、路径越界防护与两库存储隔离。
+
+另有 `src/bun/kb-gate.test.ts`（服务端并发门控的共享/独占排序与故障注入自查）与 `src/mainview/components/docs/state.test.ts`（文档页交互状态机）。
 
 ## Web UI 与桌面壳（Electron）
 
