@@ -80,14 +80,24 @@ export default function MarkdownEditor({
           pre: ({ children }) => {
             const { code, lang } = extractCode(children);
             const lines = code.replace(/\n$/, "").split("\n");
+            const occurrences = new Map<string, number>();
+            const numberedLines = lines.map((line, i) => {
+              const occurrence = occurrences.get(line) ?? 0;
+              occurrences.set(line, occurrence + 1);
+              return {
+                key: `${occurrence}:${line}`,
+                no: i + 1,
+                text: line || " ",
+              };
+            });
             return (
               <div className="md-code-block">
                 <div className="md-code-lang">{lang || "Plain Text"}</div>
                 <pre>
-                  {lines.map((line, i) => (
-                    <span key={i} className="md-code-line">
-                      <span className="md-code-no">{i + 1}</span>
-                      <span className="md-code-text">{line || " "}</span>
+                  {numberedLines.map(({ key, no, text }) => (
+                    <span key={key} className="md-code-line">
+                      <span className="md-code-no">{no}</span>
+                      <span className="md-code-text">{text}</span>
                     </span>
                   ))}
                 </pre>

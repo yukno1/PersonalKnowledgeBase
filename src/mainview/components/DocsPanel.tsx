@@ -105,13 +105,13 @@ export default function DocsPanel({
       .catch(() => {});
     loadList()
       .then((items) => {
-        if (detailRef.current || items.length === 0) return;
+        if (detailRef.current) return;
         const target =
           selectedRef.current &&
           items.some((d) => d.name === selectedRef.current)
             ? selectedRef.current
-            : items[0]!.name;
-        return loadDetail(target);
+            : items[0]?.name;
+        if (target) return loadDetail(target);
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
     // refreshKey 变化时仅刷新列表，保留当前选中文档与草稿
