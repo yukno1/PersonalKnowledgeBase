@@ -21,15 +21,15 @@ import type {
 } from "../shared/types";
 import { api } from "./api";
 import Chat from "./components/Chat";
-import type { DocStatus } from "./components/DocsPanel";
+import type { DocStatus } from "./components/docs/useDocsPanel";
 import EvalPanel from "./components/EvalPanel";
 import KnowledgeBase from "./components/KnowledgeBase";
 import KbSelect from "./components/kb/KbSelect";
+import type { KbView } from "./components/kb/KbSidebar";
 import SettingsPanel from "./components/Settings";
 import UrlIngest from "./components/UrlIngest";
 
 type Tab = "ingest" | "kb" | "chat" | "eval" | "settings";
-type KbView = "overview" | "docs";
 type Page = "kb" | "ingest" | "chat";
 type Selection = Record<Page, string>;
 type LastEval = (AnswerWithSources & { kb?: string }) | null;
@@ -216,32 +216,21 @@ export default function App() {
           {/* 右侧：主内容 + 知识库页统一底部状态栏；左上角倒角露出深色抬头/侧栏底色 */}
           <div className="flex-1 min-w-0 flex flex-col rounded-tl-xl overflow-hidden bg-background">
             {tab === "kb" ? (
-              <main
-                className={cn(
-                  "flex-1 min-h-0 bg-background",
-                  kbView === "docs" ? "overflow-hidden" : "p-8 overflow-auto",
-                )}
-              >
-                <div
-                  className={cn(
-                    "h-full",
-                    kbView === "docs" ? "px-6 py-4" : "max-w-4xl mx-auto",
-                  )}
-                >
-                  <KnowledgeBase
-                    kbs={kbs}
-                    kb={selection.kb}
-                    onKbChange={(name) => setPageKb("kb", name)}
-                    view={kbView}
-                    onViewChange={setKbView}
-                    refreshKey={refreshKey}
-                    onChanged={refresh}
-                    onKbCreated={reloadKbs}
-                    onKbRenamed={handleKbRenamed}
-                    onKbDeleted={reloadKbs}
-                    onDocStatusChange={onDocStatusChange}
-                  />
-                </div>
+              <main className="flex-1 min-h-0 overflow-hidden bg-background">
+                <KnowledgeBase
+                  key={selection.kb}
+                  kbs={kbs}
+                  kb={selection.kb}
+                  onKbChange={(name) => setPageKb("kb", name)}
+                  view={kbView}
+                  onViewChange={setKbView}
+                  refreshKey={refreshKey}
+                  onChanged={refresh}
+                  onKbCreated={reloadKbs}
+                  onKbRenamed={handleKbRenamed}
+                  onKbDeleted={reloadKbs}
+                  onDocStatusChange={onDocStatusChange}
+                />
               </main>
             ) : (
               <main className="flex-1 min-h-0 p-8 overflow-auto bg-background">
@@ -277,7 +266,10 @@ export default function App() {
                   <KbSelect
                     kbs={kbs}
                     value={selection.kb}
-                    onChange={(name) => setPageKb("kb", name)}
+                    onChange={(name) => {
+                      setPageKb("kb", name);
+                      setKbView("overview");
+                    }}
                     size="sm"
                     connected={connected}
                     position="popper"

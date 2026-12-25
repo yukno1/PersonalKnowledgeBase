@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/mainview/components/ui/alert";
 import {
@@ -28,12 +28,15 @@ import {
   DialogTitle,
 } from "@/mainview/components/ui/dialog";
 import { Input } from "@/mainview/components/ui/input";
-import { Tabs, TabsList, TabsTrigger } from "@/mainview/components/ui/tabs";
+import { cn } from "@/mainview/lib/utils";
 import type { Chunk, KnowledgeBaseInfo, StoreStats } from "../../shared/types";
 import { api } from "../api";
-import DocsPanel, { type DocStatus } from "./DocsPanel";
-
-type KbView = "overview" | "docs";
+import DocsBody from "./docs/DocsBody";
+import DocsDialogs from "./docs/DocsDialogs";
+import DocsSidebar from "./docs/DocsSidebar";
+import DocsToolbar from "./docs/DocsToolbar";
+import { useDocsPanel, type DocStatus } from "./docs/useDocsPanel";
+import KbSidebar, { type KbView } from "./kb/KbSidebar";
 
 export default function KnowledgeBase({
   kbs,
@@ -75,6 +78,14 @@ export default function KnowledgeBase({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const docs = useDocsPanel({
+    kb,
+    refreshKey,
+    onChanged,
+    onStatusChange: onDocStatusChange,
+    onOpenDoc: () => onViewChange("docs"),
+  });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey 用于触发统计与片段列表重新拉取
   useEffect(() => {
@@ -148,167 +159,210 @@ export default function KnowledgeBase({
   }
 
   return (
-    <div className={view === "docs" ? "h-full flex flex-col gap-4" : "space-y-6"}>
-      <Card className={view === "docs" ? "shrink-0" : ""}>
-        <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="default"
-              size="sm"
-              onClick={() => {
-                setCreateName("");
-                setCreateError(null);
-                setCreateOpen(true);
-              }}
-            >
-              <Plus />
-              新建知识库
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!kb}
-              onClick={() => {
-                setRenameName(kb);
-                setRenameError(null);
-                setRenameOpen(true);
-              }}
-            >
-              <Pencil />
-              重命名
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!kb}
-              className="text-destructive hover:text-destructive"
-              onClick={() => {
-                setDeleteError(null);
-                setDeleteOpen(true);
-              }}
-            >
-              <Trash2 />
-              删除
-            </Button>
-          </div>
-          <Tabs value={view} onValueChange={(v) => onViewChange(v as KbView)}>
-            <TabsList>
-              <TabsTrigger value="overview">概览</TabsTrigger>
-              <TabsTrigger value="docs" disabled={!kb}>
-                文档
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </CardContent>
-      </Card>
+    <div className="h-full flex flex-col">
+      {/* 侧边栏顶部的书签式卡片标签：选中项与下方侧边栏同底色、无底边框，形成融合效果 */}
+      <div className="h-9 shrink-0 w-60 flex items-end gap-1 px-2 border-r border-border">
+        <button
+          type="button"
+          onClick={() => onViewChange("overview")}
+          className={cn(
+            "h-8 flex-1 rounded-t-lg border border-border text-xs font-medium transition-colors",
+            view === "overview"
+              ? "relative z-10 -mb-px border-b-0 bg-muted/40 text-foreground"
+              : "bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
+        >
+          知识库
+        </button>
+        <button
+          type="button"
+          disabled={!kb}
+          onClick={() => onViewChange("docs")}
+          className={cn(
+            "h-8 flex-1 rounded-t-lg border border-border text-xs font-medium transition-colors",
+            view === "docs"
+              ? "relative z-10 -mb-px border-b-0 bg-muted/40 text-foreground"
+              : "bg-background text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50",
+          )}
+        >
+          文档
+        </button>
+      </div>
 
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+      <div className="flex-1 min-h-0 flex">
+        <KbSidebar
+          kbs={kbs}
+          kb={kb}
+          onKbSelect={(name) => {
+            onKbChange(name);
+            onViewChange("overview");
+          }}
+          view={view}
+          onKbCreate={() => {
+            setCreateName("");
+            setCreateError(null);
+            setCreateOpen(true);
+          }}
+          onKbRename={() => {
+            setRenameName(kb);
+            setRenameError(null);
+            setRenameOpen(true);
+          }}
+          onKbDelete={() => {
+            setDeleteError(null);
+            setDeleteOpen(true);
+          }}
+          docsSidebar={<DocsSidebar {...docs.sidebar} />}
+        />
 
-      {kbs.length === 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>还没有知识库</CardTitle>
-            <CardDescription>
-              点击「新建知识库」创建第一个知识库，每个知识库对应 data/kbs/ 下的一个独立文件夹。
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      ) : view === "docs" ? (
-        <div className="flex-1 min-h-0 rounded-lg border border-border overflow-hidden">
-          <DocsPanel
-            key={kb}
-            kb={kb}
-            refreshKey={refreshKey}
-            onChanged={onChanged}
-            onStatusChange={onDocStatusChange}
-          />
-        </div>
-      ) : (
-        <>
-          <Card>
-            <CardHeader>
-              <CardTitle>知识库概览</CardTitle>
-              <CardDescription>
-                当前知识库「{kb}」的索引统计信息（data/kbs/{kb}/kb.orama）
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-3 gap-4">
-                <Stat label="文档数" value={stats?.documents ?? "—"} />
-                <Stat label="片段数" value={stats?.chunks ?? "—"} />
-                <Stat label="向量维度" value={stats?.dimension ?? "—"} />
+        <div className="flex-1 min-w-0 flex flex-col">
+          {view === "docs" ? (
+            <div className="flex-1 min-h-0 flex flex-col">
+              <DocsToolbar
+                detail={docs.editor.detail}
+                busy={docs.editor.busy}
+                saving={docs.editor.saving}
+                dirty={docs.editor.dirty}
+                requestDelete={docs.editor.requestDelete}
+                viewMode={docs.editor.viewMode}
+                setViewMode={docs.editor.setViewMode}
+                handleReingest={docs.editor.handleReingest}
+              />
+              <DocsBody
+                detail={docs.editor.detail}
+                viewMode={docs.editor.viewMode}
+                titleDraft={docs.editor.titleDraft}
+                setTitleDraft={docs.editor.setTitleDraft}
+                setDraft={docs.editor.setDraft}
+                syncMode={docs.editor.syncMode}
+                dirty={docs.editor.dirty}
+                previewBody={docs.editor.previewBody}
+                draft={docs.editor.draft}
+                onBlurSave={docs.editor.onBlurSave}
+                handleCreate={docs.editor.handleCreate}
+                busy={docs.editor.busy}
+              />
+              <DocsDialogs {...docs.dialogs} />
+            </div>
+          ) : (
+            <div className="flex-1 min-w-0 p-8 overflow-auto">
+              <div className="max-w-4xl mx-auto space-y-6">
+                {error && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{error}</AlertDescription>
+                  </Alert>
+                )}
+
+                {kbs.length === 0 ? (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>还没有知识库</CardTitle>
+                      <CardDescription>
+                        点击左侧「新建知识库」创建第一个知识库，每个知识库对应
+                        data/kbs/ 下的一个独立文件夹。
+                      </CardDescription>
+                    </CardHeader>
+                  </Card>
+                ) : (
+                  <>
+                    <Card>
+                      <CardHeader>
+                        <CardTitle>知识库概览</CardTitle>
+                        <CardDescription>
+                          当前知识库「{kb}」的索引统计信息（data/kbs/{kb}
+                          /kb.orama）
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="grid grid-cols-3 gap-4">
+                          <Stat
+                            label="文档数"
+                            value={stats?.documents ?? "—"}
+                          />
+                          <Stat label="片段数" value={stats?.chunks ?? "—"} />
+                          <Stat
+                            label="向量维度"
+                            value={stats?.dimension ?? "—"}
+                          />
+                        </div>
+                        <Button
+                          variant="outline"
+                          onClick={() => setRebuildOpen(true)}
+                          className="mt-5 text-destructive hover:text-destructive"
+                        >
+                          <Trash2 />
+                          清空索引
+                        </Button>
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardHeader>
+                        <CardTitle>已入库片段</CardTitle>
+                        <CardDescription>
+                          浏览分块结果，理解文本是怎么被切分的
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        {chunks.length === 0 ? (
+                          <p className="text-sm text-muted-foreground">
+                            知识库为空，请先在「抓取」或左侧「文档」中添加内容。
+                          </p>
+                        ) : (
+                          <ul className="space-y-3">
+                            {chunks.map((c) => (
+                              <li
+                                key={c.id}
+                                className="border border-border rounded-lg p-4"
+                              >
+                                <div className="flex justify-between items-center text-xs text-muted-foreground mb-2">
+                                  <span className="font-medium text-foreground">
+                                    {c.title}
+                                  </span>
+                                  <span>
+                                    #{c.index} · {c.text.length} 字
+                                  </span>
+                                </div>
+                                <p className="text-sm text-foreground/80 whitespace-pre-wrap line-clamp-3">
+                                  {c.text}
+                                </p>
+                                <a
+                                  href={c.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-xs text-primary hover:underline mt-2 inline-block"
+                                >
+                                  {c.url}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </>
+                )}
               </div>
-              <Button
-                variant="outline"
-                onClick={() => setRebuildOpen(true)}
-                className="mt-5 text-destructive hover:text-destructive"
-              >
-                <Trash2 />
-                清空索引
-              </Button>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>已入库片段</CardTitle>
-              <CardDescription>
-                浏览分块结果，理解文本是怎么被切分的
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {chunks.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  知识库为空，请先在「抓取」或本页「文档」中添加内容。
-                </p>
-              ) : (
-                <ul className="space-y-3">
-                  {chunks.map((c) => (
-                    <li key={c.id} className="border border-border rounded-lg p-4">
-                      <div className="flex justify-between items-center text-xs text-muted-foreground mb-2">
-                        <span className="font-medium text-foreground">
-                          {c.title}
-                        </span>
-                        <span>
-                          #{c.index} · {c.text.length} 字
-                        </span>
-                      </div>
-                      <p className="text-sm text-foreground/80 whitespace-pre-wrap line-clamp-3">
-                        {c.text}
-                      </p>
-                      <a
-                        href={c.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs text-primary hover:underline mt-2 inline-block"
-                      >
-                        {c.url}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-        </>
-      )}
+            </div>
+          )}
+        </div>
+      </div>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>新建知识库</DialogTitle>
             <DialogDescription>
-              名称即磁盘文件夹名，将在 data/kbs/ 下创建独立目录，内含 kb.orama 索引与 docs/ Markdown 目录。
+              名称即磁盘文件夹名，将在 data/kbs/ 下创建独立目录，内含 kb.orama
+              索引与 docs/ Markdown 目录。
             </DialogDescription>
           </DialogHeader>
           <Input
             value={createName}
             onChange={(e) => setCreateName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && !creating && void handleCreate()}
+            onKeyDown={(e) =>
+              e.key === "Enter" && !creating && void handleCreate()
+            }
             placeholder="例如：Java 学习资料"
             maxLength={64}
           />
@@ -336,13 +390,16 @@ export default function KnowledgeBase({
           <DialogHeader>
             <DialogTitle>重命名知识库</DialogTitle>
             <DialogDescription>
-              将磁盘文件夹 data/kbs/{kb}/ 改名为新名称，索引与 Markdown 内容保持不变。
+              将磁盘文件夹 data/kbs/{kb}/ 改名为新名称，索引与 Markdown
+              内容保持不变。
             </DialogDescription>
           </DialogHeader>
           <Input
             value={renameName}
             onChange={(e) => setRenameName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && !renaming && void handleRename()}
+            onKeyDown={(e) =>
+              e.key === "Enter" && !renaming && void handleRename()
+            }
             maxLength={64}
           />
           {renameError && (
@@ -369,7 +426,8 @@ export default function KnowledgeBase({
           <AlertDialogHeader>
             <AlertDialogTitle>删除知识库「{kb}」？</AlertDialogTitle>
             <AlertDialogDescription>
-              此操作不可撤销，将删除 data/kbs/{kb}/ 整个文件夹，包括其中所有 Markdown 文档与向量索引。
+              此操作不可撤销，将删除 data/kbs/{kb}/ 整个文件夹，包括其中所有
+              Markdown 文档与向量索引。
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && (
@@ -395,7 +453,8 @@ export default function KnowledgeBase({
           <AlertDialogHeader>
             <AlertDialogTitle>清空「{kb}」的索引？</AlertDialogTitle>
             <AlertDialogDescription>
-              此操作不可撤销，该知识库的所有已入库片段与向量索引都会被删除；data/kbs/{kb}/docs/ 中的 Markdown 文件不受影响。
+              此操作不可撤销，该知识库的所有已入库片段与向量索引都会被删除；data/kbs/
+              {kb}/docs/ 中的 Markdown 文件不受影响。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

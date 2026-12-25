@@ -1,30 +1,29 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import type { DocDetail, DocMeta, DocsSyncMode } from "../../shared/types";
-import { api } from "../api";
-import DocsBody from "./docs/DocsBody";
-import DocsDialogs from "./docs/DocsDialogs";
-import DocsSidebar from "./docs/DocsSidebar";
-import DocsToolbar from "./docs/DocsToolbar";
-import { docsInteractionReducer, initialInteractionState } from "./docs/state";
-import type { MarkdownViewMode } from "./MarkdownEditor";
+import type { DocDetail, DocMeta, DocsSyncMode } from "../../../shared/types";
+import { api } from "../../api";
+import type { MarkdownViewMode } from "../MarkdownEditor";
+import { docsInteractionReducer, initialInteractionState } from "./state";
 
-/** 文档状态栏展示内容，由 DocsPanel 上报给外层统一状态栏 */
+/** 文档状态栏展示内容，由 useDocsPanel 上报给外层统一状态栏 */
 export type DocStatus = {
   message: string;
   tone: "error" | "notice" | "normal";
   chars: number;
 };
 
-export default function DocsPanel({
+/** 文档列表与编辑器的状态与操作，供统一侧边栏与主区域复用 */
+export function useDocsPanel({
   kb,
   refreshKey,
   onChanged,
   onStatusChange,
+  onOpenDoc,
 }: {
   kb: string;
   refreshKey: number;
   onChanged: () => void;
   onStatusChange?: (status: DocStatus) => void;
+  onOpenDoc?: () => void;
 }) {
   const [list, setList] = useState<DocMeta[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -49,11 +48,8 @@ export default function DocsPanel({
   const busy = ui.operation === "working";
   const dirty = ui.dirty;
   const dirtyRef = useRef(false);
-  const sidebarOpen = ui.sidebarOpen;
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
-  const setSidebarOpen = (open: boolean) =>
-    dispatch({ type: "setSidebarOpen", open });
   const beginOperation = () => dispatch({ type: "beginOperation" });
   const endOperation = () => dispatch({ type: "endOperation" });
   const markDirtyNow = () => {
@@ -198,10 +194,14 @@ export default function DocsPanel({
   }
 
   async function handleSelect(name: string) {
-    if (name === selected) return;
+    if (name === selected) {
+      onOpenDoc?.();
+      return;
+    }
     await flushSave();
     try {
       await loadDetail(name);
+      onOpenDoc?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -247,6 +247,7 @@ export default function DocsPanel({
       markCleanNow();
       setViewMode("edit");
       setNotice("已新建笔记，切换焦点后自动保存");
+      onOpenDoc?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -318,61 +319,44 @@ export default function DocsPanel({
     onStatusChange?.({ message, tone, chars });
   }, [message, tone, chars, onStatusChange]);
 
-  return (
-    <div className="h-full flex bg-background text-foreground">
-      <DocsSidebar
-        sidebarOpen={sidebarOpen}
-        setSidebarOpen={setSidebarOpen}
-        busy={busy}
-        handleCreate={() => void handleCreate()}
-        filter={filter}
-        setFilter={setFilter}
-        ordered={ordered}
-        list={list}
-        notes={notes}
-        materials={materials}
-        query={query}
-        setQuery={setQuery}
-        handleSelect={handleSelect}
-        selected={selected}
-      />
-
-      {/* 右侧文档编辑区 */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        <DocsToolbar
-          sidebarOpen={sidebarOpen}
-          setSidebarOpen={setSidebarOpen}
-          detail={detail}
-          busy={busy}
-          saving={saving}
-          dirty={dirty}
-          requestDelete={requestDelete}
-          viewMode={viewMode}
-          setViewMode={handleViewModeChange}
-          handleReingest={handleReingest}
-        />
-        <DocsBody
-          detail={detail}
-          viewMode={viewMode}
-          titleDraft={titleDraft}
-          setTitleDraft={updateTitle}
-          setDraft={updateDraft}
-          syncMode={syncMode}
-          dirty={dirty}
-          previewBody={previewBody}
-          draft={draft}
-          onBlurSave={flushSave}
-          handleCreate={() => void handleCreate()}
-          busy={busy}
-        />
-      </div>
-
-      <DocsDialogs
-        dialog={ui.dialog}
-        dismissDialog={dismissDialog}
-        detail={detail}
-        deleteConfirmed={deleteConfirmed}
-      />
-    </div>
-  );
+  return {
+    sidebar: {
+      busy,
+      handleCreate: () => void handleCreate(),
+      filter,
+      setFilter,
+      ordered,
+      list,
+      notes,
+      materials,
+      query,
+      setQuery,
+      handleSelect,
+      selected,
+    },
+    editor: {
+      detail,
+      viewMode,
+      setViewMode: handleViewModeChange,
+      titleDraft,
+      setTitleDraft: updateTitle,
+      setDraft: updateDraft,
+      syncMode,
+      dirty,
+      previewBody,
+      draft,
+      onBlurSave: flushSave,
+      handleCreate: () => void handleCreate(),
+      busy,
+      saving,
+      requestDelete,
+      handleReingest,
+    },
+    dialogs: {
+      dialog: ui.dialog,
+      dismissDialog,
+      detail,
+      deleteConfirmed,
+    },
+  };
 }

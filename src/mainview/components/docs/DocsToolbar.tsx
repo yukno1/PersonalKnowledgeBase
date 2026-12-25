@@ -1,4 +1,4 @@
-import { Eye, PanelLeftOpen, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Eye, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/mainview/components/ui/button";
 import {
   Tooltip,
@@ -9,8 +9,6 @@ import type { DocDetail } from "../../../shared/types";
 import type { MarkdownViewMode } from "../MarkdownEditor";
 
 type DocsToolbarProps = {
-  sidebarOpen: boolean;
-  setSidebarOpen: (open: boolean) => void;
   detail: DocDetail | null;
   busy: boolean;
   saving: boolean;
@@ -22,8 +20,6 @@ type DocsToolbarProps = {
 };
 
 export default function DocsToolbar({
-  sidebarOpen,
-  setSidebarOpen,
   detail,
   busy,
   saving,
@@ -36,21 +32,6 @@ export default function DocsToolbar({
   return (
     <div className="h-11 shrink-0 px-4 flex items-center justify-between border-b border-border">
       <div className="flex items-center gap-2 min-w-0">
-        {!sidebarOpen && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => setSidebarOpen(true)}
-                aria-label="展开侧边栏"
-              >
-                <PanelLeftOpen />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right">展开侧边栏</TooltipContent>
-          </Tooltip>
-        )}
         {detail && (
           <Button
             variant="ghost"
