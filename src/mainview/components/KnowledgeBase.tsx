@@ -31,8 +31,7 @@ import { Input } from "@/mainview/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/mainview/components/ui/tabs";
 import type { Chunk, KnowledgeBaseInfo, StoreStats } from "../../shared/types";
 import { api } from "../api";
-import DocsPanel from "./DocsPanel";
-import KbSelect from "./kb/KbSelect";
+import DocsPanel, { type DocStatus } from "./DocsPanel";
 
 type KbView = "overview" | "docs";
 
@@ -47,6 +46,7 @@ export default function KnowledgeBase({
   onKbCreated,
   onKbRenamed,
   onKbDeleted,
+  onDocStatusChange,
 }: {
   kbs: KnowledgeBaseInfo[];
   kb: string;
@@ -58,6 +58,7 @@ export default function KnowledgeBase({
   onKbCreated: (name: string) => Promise<void>;
   onKbRenamed: (from: string, to: string) => Promise<void>;
   onKbDeleted: (name: string) => Promise<void>;
+  onDocStatusChange?: (status: DocStatus) => void;
 }) {
   const [stats, setStats] = useState<StoreStats | null>(null);
   const [chunks, setChunks] = useState<Chunk[]>([]);
@@ -151,7 +152,6 @@ export default function KnowledgeBase({
       <Card className={view === "docs" ? "shrink-0" : ""}>
         <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <KbSelect kbs={kbs} value={kb} onChange={onKbChange} />
             <Button
               variant="default"
               size="sm"
@@ -224,6 +224,7 @@ export default function KnowledgeBase({
             kb={kb}
             refreshKey={refreshKey}
             onChanged={onChanged}
+            onStatusChange={onDocStatusChange}
           />
         </div>
       ) : (

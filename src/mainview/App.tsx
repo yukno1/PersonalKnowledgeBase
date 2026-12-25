@@ -6,7 +6,6 @@ import {
   Settings,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Badge } from "@/mainview/components/ui/badge";
 import { Button } from "@/mainview/components/ui/button";
 import {
   Tooltip,
@@ -15,11 +14,17 @@ import {
   TooltipTrigger,
 } from "@/mainview/components/ui/tooltip";
 import { cn } from "@/mainview/lib/utils";
-import type { AnswerWithSources, KnowledgeBaseInfo, StoreStats } from "../shared/types";
+import type {
+  AnswerWithSources,
+  KnowledgeBaseInfo,
+  StoreStats,
+} from "../shared/types";
 import { api } from "./api";
 import Chat from "./components/Chat";
+import type { DocStatus } from "./components/DocsPanel";
 import EvalPanel from "./components/EvalPanel";
 import KnowledgeBase from "./components/KnowledgeBase";
+import KbSelect from "./components/kb/KbSelect";
 import SettingsPanel from "./components/Settings";
 import UrlIngest from "./components/UrlIngest";
 
@@ -31,7 +36,7 @@ type LastEval = (AnswerWithSources & { kb?: string }) | null;
 
 const SELECTION_KEY = "dailyapp.kbSelection";
 
-// 「设置」固定在侧边栏底部，底部状态栏只在知识库页显示
+// 「设置」固定在侧边栏底部，底部状态栏只在知识库页显示（含文档编辑视图）
 const TABS: Array<{
   id: Exclude<Tab, "settings">;
   label: string;
@@ -64,7 +69,8 @@ function readSelection(): Selection {
 
 /** 校正各页面选中项：已删除的库回退到按名称排序的第一个库 */
 function reconcile(selection: Selection, names: string[]): Selection {
-  const pick = (value: string) => (value && names.includes(value) ? value : (names[0] ?? ""));
+  const pick = (value: string) =>
+    value && names.includes(value) ? value : (names[0] ?? "");
   return {
     kb: pick(selection.kb),
     ingest: pick(selection.ingest),
@@ -81,13 +87,22 @@ export default function App() {
   const [lastEval, setLastEval] = useState<LastEval>(null);
   const [stats, setStats] = useState<StoreStats | null>(null);
   const [connected, setConnected] = useState(false);
+  const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+  const onDocStatusChange = useCallback((status: DocStatus) => {
+    setDocStatus(status);
+  }, []);
 
   const reloadKbs = useCallback(async () => {
     const items = await api.kbList();
     setKbs(items);
-    setSelection((prev) => reconcile(prev, items.map((i) => i.name)));
+    setSelection((prev) =>
+      reconcile(
+        prev,
+        items.map((i) => i.name),
+      ),
+    );
     refresh();
   }, [refresh]);
 
@@ -111,7 +126,7 @@ export default function App() {
     await reloadKbs();
   };
 
-  // 状态栏只在知识库页显示：进入该页时/数据变更后拉取统计，并低频轮询反映后端连接状态
+  // 知识库页（含文档视图）显示状态栏：进入该页时/数据变更后拉取统计，并低频轮询反映后端连接状态
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey 用于触发数据变更后的重新拉取
   useEffect(() => {
     if (tab !== "kb" || !selection.kb) return;
@@ -198,7 +213,7 @@ export default function App() {
             </div>
           </aside>
 
-          {/* 右侧：主内容 + 知识库页底部状态栏；左上角倒角露出深色抬头/侧栏底色 */}
+          {/* 右侧：主内容 + 知识库页统一底部状态栏；左上角倒角露出深色抬头/侧栏底色 */}
           <div className="flex-1 min-w-0 flex flex-col rounded-tl-xl overflow-hidden bg-background">
             {tab === "kb" ? (
               <main
@@ -208,7 +223,10 @@ export default function App() {
                 )}
               >
                 <div
-                  className={cn("h-full", kbView === "docs" ? "px-6 py-4" : "max-w-4xl mx-auto")}
+                  className={cn(
+                    "h-full",
+                    kbView === "docs" ? "px-6 py-4" : "max-w-4xl mx-auto",
+                  )}
                 >
                   <KnowledgeBase
                     kbs={kbs}
@@ -221,6 +239,7 @@ export default function App() {
                     onKbCreated={reloadKbs}
                     onKbRenamed={handleKbRenamed}
                     onKbDeleted={reloadKbs}
+                    onDocStatusChange={onDocStatusChange}
                   />
                 </div>
               </main>
@@ -245,29 +264,50 @@ export default function App() {
                     />
                   )}
                   {tab === "eval" && <EvalPanel lastEval={lastEval} />}
-                  {tab === "settings" && <SettingsPanel onConfigChanged={refresh} />}
+                  {tab === "settings" && (
+                    <SettingsPanel onConfigChanged={refresh} />
+                  )}
                 </div>
               </main>
             )}
 
             {tab === "kb" && (
-              <footer className="h-9 shrink-0 bg-background text-xs text-muted-foreground flex items-center justify-between px-4 border-t border-border">
-                <div className="flex items-center gap-2">
-                  <Badge
-                    variant="outline"
-                    className="gap-1.5 font-normal text-muted-foreground"
-                  >
-                    <span
-                      className={`size-2 rounded-full ${connected ? "bg-emerald-500" : "bg-slate-400"}`}
-                    />
-                    {connected ? "已连接" : "未连接"}
-                  </Badge>
-                  {selection.kb && <span>当前：{selection.kb}</span>}
+              <footer className="h-9 shrink-0 bg-background text-xs text-muted-foreground flex items-center justify-between gap-4 px-4 border-t border-border">
+                <div className="flex items-center gap-3 min-w-0">
+                  <KbSelect
+                    kbs={kbs}
+                    value={selection.kb}
+                    onChange={(name) => setPageKb("kb", name)}
+                    size="sm"
+                    connected={connected}
+                    position="popper"
+                    side="top"
+                    className="h-7 gap-1.5 w-auto max-w-[240px] border-transparent px-2 text-xs hover:bg-accent"
+                  />
+                  <span className="whitespace-nowrap">
+                    文档 {stats?.documents ?? "—"} · 片段 {stats?.chunks ?? "—"}{" "}
+                    · 维度 {stats?.dimension ?? "—"}
+                  </span>
                 </div>
-                <span>
-                  文档 {stats?.documents ?? "—"} · 片段 {stats?.chunks ?? "—"} ·
-                  维度 {stats?.dimension ?? "—"}
-                </span>
+                {kbView === "docs" && docStatus && (
+                  <div className="flex items-center gap-4 min-w-0 ml-auto">
+                    <span
+                      className={cn(
+                        "truncate",
+                        docStatus.tone === "error"
+                          ? "text-destructive"
+                          : docStatus.tone === "notice"
+                            ? "text-emerald-700"
+                            : "text-muted-foreground",
+                      )}
+                    >
+                      {docStatus.message}
+                    </span>
+                    <span className="text-muted-foreground shrink-0">
+                      {docStatus.chars} 个字
+                    </span>
+                  </div>
+                )}
               </footer>
             )}
           </div>

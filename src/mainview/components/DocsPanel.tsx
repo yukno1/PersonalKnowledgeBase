@@ -8,14 +8,23 @@ import DocsToolbar from "./docs/DocsToolbar";
 import { docsInteractionReducer, initialInteractionState } from "./docs/state";
 import type { MarkdownViewMode } from "./MarkdownEditor";
 
+/** 文档状态栏展示内容，由 DocsPanel 上报给外层统一状态栏 */
+export type DocStatus = {
+  message: string;
+  tone: "error" | "notice" | "normal";
+  chars: number;
+};
+
 export default function DocsPanel({
   kb,
   refreshKey,
   onChanged,
+  onStatusChange,
 }: {
   kb: string;
   refreshKey: number;
   onChanged: () => void;
+  onStatusChange?: (status: DocStatus) => void;
 }) {
   const [list, setList] = useState<DocMeta[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -299,6 +308,16 @@ export default function DocsPanel({
       ? draft.slice(`# ${titleDraft}\n`.length).trimStart()
       : draft;
 
+  const message = error
+    ? `错误：${error}`
+    : (notice ?? (detail?.url || "本地笔记"));
+  const tone = error ? "error" : notice ? "notice" : "normal";
+  const chars = draft.trim().length;
+
+  useEffect(() => {
+    onStatusChange?.({ message, tone, chars });
+  }, [message, tone, chars, onStatusChange]);
+
   return (
     <div className="h-full flex bg-background text-foreground">
       <DocsSidebar
@@ -345,8 +364,6 @@ export default function DocsPanel({
           onBlurSave={flushSave}
           handleCreate={() => void handleCreate()}
           busy={busy}
-          notice={notice}
-          error={error}
         />
       </div>
 
