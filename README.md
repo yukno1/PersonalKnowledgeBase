@@ -162,6 +162,16 @@ data/models/Xenova/bge-small-zh-v1.5/
 
 **与桌面壳解耦的设计**：所有前后端通信都集中在 `src/mainview/api.ts`（同源相对路径 `fetch`）。桌面只是加载同一个 URL，所以五个组件一行都不用改。
 
+### 深色抬头与左上角倒角（视觉约定）
+
+深色抬头、窄侧栏与浅色主内容之间不做硬切，而是让主内容左上角露出 14px 倒角（`rounded-tl-xl`）。这一效果依赖三处保持一致：
+
+- `src/mainview/style.css`：`:root` 定义 `--chrome-bg: #202020`；`.chrome-dark`（抬头与侧栏）用 `--background: var(--chrome-bg)` 局部覆盖 shadcn token；`.app-shell` 用同一变量作为应用外壳底色。
+- `src/mainview/App.tsx`：根容器为 `app-shell h-screen flex flex-col`，右侧主内容容器为 `rounded-tl-xl overflow-hidden bg-background`（`bg-background` 为浅色），倒角处透出深色外壳。
+- `src/electron/main.cjs`：`titleBarOverlay` 使用 `color: "#202020"`、`symbolColor: "#e5e7eb"`、`height: 30`。高度比 32px 深色抬头略矮，避免 Windows 原生覆盖层底边在右侧窗口按钮下方多出 1px 黑边。
+
+**回归注意**：不要把根容器 `.app-shell` 改成 `bg-background`（浅色），否则浅色主内容与背景同色，左上角倒角会「消失」；也不要把 `titleBarOverlay.height` 调回 32，否则右上角会复现黑边。
+
 ## 项目结构补充
 
 ```

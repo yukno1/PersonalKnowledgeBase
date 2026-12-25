@@ -73,7 +73,7 @@ export default function App() {
 
   return (
     <TooltipProvider>
-      <div className="h-screen flex flex-col bg-background">
+      <div className="app-shell h-screen flex flex-col">
         {/* 深色抬头：与侧边栏同色无缝衔接，右侧系统窗口按钮由 Electron titleBarOverlay 绘制 */}
         <header className="chrome-dark h-8 shrink-0 bg-background text-sm text-foreground flex items-center px-3 select-none">
           RAG 学习工作台
