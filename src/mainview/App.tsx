@@ -26,7 +26,7 @@ import UrlIngest from "./components/UrlIngest";
 
 type Tab = "ingest" | "kb" | "docs" | "chat" | "eval" | "settings";
 
-// 「设置」固定在侧边栏底部，底部状态栏只属于右侧主区域
+// 「设置」固定在侧边栏底部，底部状态栏只在知识库页显示
 const TABS: Array<{
   id: Exclude<Tab, "settings">;
   label: string;
@@ -48,8 +48,9 @@ export default function App() {
 
   const refresh = () => setRefreshKey((k) => k + 1);
 
-  // 状态栏：挂载时/数据变更后拉取统计，并低频轮询反映后端连接状态
+  // 状态栏只在知识库页显示：进入该页时/数据变更后拉取统计，并低频轮询反映后端连接状态
   useEffect(() => {
+    if (tab !== "kb") return;
     let alive = true;
     const load = () => {
       api
@@ -69,7 +70,7 @@ export default function App() {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [refreshKey]);
+  }, [refreshKey, tab]);
 
   return (
     <TooltipProvider>
@@ -133,7 +134,7 @@ export default function App() {
             </div>
           </aside>
 
-          {/* 右侧：主内容 + 仅属于主区域底部的状态栏；左上角倒角露出深色抬头/侧栏底色 */}
+          {/* 右侧：主内容 + 知识库页底部状态栏；左上角倒角露出深色抬头/侧栏底色 */}
           <div className="flex-1 min-w-0 flex flex-col rounded-tl-xl overflow-hidden bg-background">
             {tab === "docs" ? (
               <main className="flex-1 min-h-0 overflow-hidden bg-background">
@@ -158,21 +159,23 @@ export default function App() {
               </main>
             )}
 
-            <footer className="h-9 shrink-0 bg-background text-xs text-muted-foreground flex items-center justify-between px-4 border-t border-border">
-              <Badge
-                variant="outline"
-                className="gap-1.5 font-normal text-muted-foreground"
-              >
-                <span
-                  className={`size-2 rounded-full ${connected ? "bg-emerald-500" : "bg-slate-400"}`}
-                />
-                {connected ? "已连接" : "未连接"}
-              </Badge>
-              <span>
-                文档 {stats?.documents ?? "—"} · 片段 {stats?.chunks ?? "—"} ·
-                维度 {stats?.dimension ?? "—"}
-              </span>
-            </footer>
+            {tab === "kb" && (
+              <footer className="h-9 shrink-0 bg-background text-xs text-muted-foreground flex items-center justify-between px-4 border-t border-border">
+                <Badge
+                  variant="outline"
+                  className="gap-1.5 font-normal text-muted-foreground"
+                >
+                  <span
+                    className={`size-2 rounded-full ${connected ? "bg-emerald-500" : "bg-slate-400"}`}
+                  />
+                  {connected ? "已连接" : "未连接"}
+                </Badge>
+                <span>
+                  文档 {stats?.documents ?? "—"} · 片段 {stats?.chunks ?? "—"} ·
+                  维度 {stats?.dimension ?? "—"}
+                </span>
+              </footer>
+            )}
           </div>
         </div>
       </div>
