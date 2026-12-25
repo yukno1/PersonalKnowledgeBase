@@ -9,6 +9,7 @@ export type {
   AppConfig,
   Chunk,
   DocDetail,
+  DocFolder,
   DocMeta,
   DocsSyncMode,
   EvaluationResult,

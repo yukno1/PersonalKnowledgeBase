@@ -13,12 +13,11 @@ type DocsBodyProps = {
   titleDraft: string;
   setTitleDraft: (title: string) => void;
   setDraft: (content: string) => void;
-  markDirty: () => void;
   syncMode: DocsSyncMode;
   dirty: boolean;
   previewBody: string;
   draft: string;
-  handleSave: () => Promise<void>;
+  onBlurSave: () => Promise<void>;
   handleCreate: () => void;
   busy: boolean;
   notice: string | null;
@@ -31,12 +30,11 @@ export default function DocsBody({
   titleDraft,
   setTitleDraft,
   setDraft,
-  markDirty,
   syncMode,
   dirty,
   previewBody,
   draft,
-  handleSave,
+  onBlurSave,
   handleCreate,
   busy,
   notice,
@@ -54,24 +52,25 @@ export default function DocsBody({
             ) : (
               <Input
                 value={titleDraft}
-                onChange={(e) => {
-                  setTitleDraft(e.target.value);
-                  markDirty();
-                }}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={() => void onBlurSave()}
                 className="h-auto rounded-none border-0 border-b border-border px-0 pb-2 text-2xl font-bold shadow-none focus-visible:border-primary focus-visible:ring-0"
                 placeholder="文档标题"
               />
             )}
             <div className="mt-3 mb-7 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-              <span>{formatDate(detail.fetchedAt)} 抓取</span>
+              <span>
+                {formatDate(detail.fetchedAt)} {detail.folder === "资料" ? "抓取" : "创建"}
+              </span>
               {detail.url && (
                 <a
                   href={detail.url}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="text-primary hover:underline inline-flex items-center gap-1 truncate max-w-[360px]"
+                  title={detail.url}
+                  className="text-primary hover:underline inline-flex items-center gap-1 min-w-0 max-w-[360px]"
                 >
-                  {detail.url}
+                  <span className="truncate">{detail.url}</span>
                   <ExternalLink className="size-3 shrink-0" />
                 </a>
               )}
@@ -80,18 +79,16 @@ export default function DocsBody({
               </span>
               {dirty && (
                 <span className="text-amber-600">
-                  有未保存修改（Ctrl+S 保存）
+                  有未保存修改，切换焦点后自动保存
                 </span>
               )}
             </div>
             <MarkdownEditor
               mode={viewMode}
               content={viewMode === "preview" ? previewBody : draft}
-              onChange={(v) => {
-                setDraft(v);
-                markDirty();
-              }}
-              onSave={() => void handleSave()}
+              onChange={setDraft}
+              onBlur={() => void onBlurSave()}
+              onSave={() => void onBlurSave()}
             />
           </div>
         ) : (

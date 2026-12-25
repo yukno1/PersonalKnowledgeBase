@@ -212,20 +212,20 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
         if (parts.length === 1 && req.method === "PUT") {
           const body = (await req.json()) as { title?: string; content?: string };
           if (typeof body.content !== "string") return json({ error: "缺少正文 content" }, 400);
-          await docs.write({ name, title: body.title, content: body.content });
+          const saved = await docs.write({ name, title: body.title, content: body.content });
           if (config.docs.syncMode === "auto") {
-            // 保存已落盘；同步失败时保留文件并明确告知，用户可稍后点「重新入库」
+            // 保存已落盘；标题改名后按新文件名同步，失败时保留文件并明确告知
             try {
-              await reingestDoc(name);
+              await reingestDoc(saved.name);
             } catch (syncErr) {
-              console.error(`[server] 自动同步失败：${name}`, syncErr);
+              console.error(`[server] 自动同步失败：${saved.name}`, syncErr);
               return json(
                 { error: `文件已保存，但自动同步索引失败：${syncErr instanceof Error ? syncErr.message : String(syncErr)}`, saved: true },
                 500,
               );
             }
           }
-          return json(await docs.read(name, await indexedIds()));
+          return json(await docs.read(saved.name, await indexedIds()));
         }
 
         if (parts.length === 1 && req.method === "DELETE") {

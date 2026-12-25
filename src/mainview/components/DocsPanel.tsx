@@ -5,7 +5,6 @@ import DocsBody from "./docs/DocsBody";
 import DocsDialogs from "./docs/DocsDialogs";
 import DocsSidebar from "./docs/DocsSidebar";
 import DocsToolbar from "./docs/DocsToolbar";
-import { withinDays } from "./docs/format";
 import { docsInteractionReducer, initialInteractionState } from "./docs/state";
 import type { MarkdownViewMode } from "./MarkdownEditor";
 
@@ -22,10 +21,13 @@ export default function DocsPanel({
   const [detail, setDetail] = useState<DocDetail | null>(null);
   const detailRef = useRef<DocDetail | null>(null);
   const [draft, setDraft] = useState("");
+  const draftRef = useRef("");
   const [titleDraft, setTitleDraft] = useState("");
+  const titleRef = useRef("");
   const [syncMode, setSyncMode] = useState<DocsSyncMode>("manual");
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [viewMode, setViewMode] = useState<MarkdownViewMode>("preview");
   const [filter, setFilter] = useState<"all" | "unsynced">("all");
   const [query, setQuery] = useState("");
@@ -35,20 +37,40 @@ export default function DocsPanel({
   );
   const busy = ui.operation === "working";
   const dirty = ui.dirty;
+  const dirtyRef = useRef(false);
   const sidebarOpen = ui.sidebarOpen;
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const setSidebarOpen = (open: boolean) =>
     dispatch({ type: "setSidebarOpen", open });
   const beginOperation = () => dispatch({ type: "beginOperation" });
   const endOperation = () => dispatch({ type: "endOperation" });
-  const markDirty = () => dispatch({ type: "markDirty" });
-  const markClean = () => dispatch({ type: "markClean" });
+  const markDirtyNow = () => {
+    dirtyRef.current = true;
+    dispatch({ type: "markDirty" });
+  };
+  const markCleanNow = () => {
+    dirtyRef.current = false;
+    dispatch({ type: "markClean" });
+  };
   const dismissDialog = () => dispatch({ type: "dismissDialog" });
   const requestDelete = () => dispatch({ type: "requestDelete" });
 
   function choose(name: string | null) {
     selectedRef.current = name;
     setSelected(name);
+  }
+
+  function updateDraft(value: string) {
+    draftRef.current = value;
+    setDraft(value);
+    markDirtyNow();
+  }
+
+  function updateTitle(value: string) {
+    titleRef.current = value;
+    setTitleDraft(value);
+    markDirtyNow();
   }
 
   async function loadList(keepSelection = true) {
@@ -64,6 +86,7 @@ export default function DocsPanel({
     return items;
   }
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在 refreshKey 变化时刷新列表，保留当前选中文档与草稿
   useEffect(() => {
     api
       .config()
@@ -80,17 +103,83 @@ export default function DocsPanel({
         return loadDetail(target);
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-    // refreshKey 变化时仅刷新列表，保留当前选中文档与未保存草稿
+    // refreshKey 变化时仅刷新列表，保留当前选中文档与草稿
   }, [refreshKey]);
+
+  async function saveOnce() {
+    const target = detailRef.current;
+    if (!target || !dirtyRef.current) return;
+    const snapshot = {
+      name: target.name,
+      content: draftRef.current,
+      title: titleRef.current,
+    };
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await api.saveDoc(
+        snapshot.name,
+        snapshot.content,
+        snapshot.title,
+      );
+      // 标题即文件名：改名后更新选中项，后续读取/删除/重新入库都用新文件名
+      if (saved.name !== snapshot.name) choose(saved.name);
+      // 保存期间用户继续输入时保留最新草稿与 dirty 状态，等待下一次自动保存
+      const unchanged =
+        detailRef.current?.name === snapshot.name &&
+        draftRef.current === snapshot.content &&
+        titleRef.current === snapshot.title;
+      detailRef.current = saved;
+      setDetail(saved);
+      if (unchanged) {
+        draftRef.current = saved.content;
+        setDraft(saved.content);
+        titleRef.current = saved.title;
+        setTitleDraft(saved.title);
+        markCleanNow();
+        setNotice(null);
+      }
+      await loadList();
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** 串行保存队列；切换文档/模式/页面时等待队列完成 */
+  function flushSave(): Promise<void> {
+    const next = saveQueueRef.current.then(() => saveOnce());
+    saveQueueRef.current = next.catch(() => {});
+    return next;
+  }
+
+  const flushSaveRef = useRef(flushSave);
+  flushSaveRef.current = flushSave;
+
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      void flushSaveRef.current();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      void flushSaveRef.current();
+    };
+  }, []);
 
   async function loadDetail(name: string) {
     const doc = await api.doc(name);
     detailRef.current = doc;
     setDetail(doc);
+    draftRef.current = doc.content;
     setDraft(doc.content);
+    titleRef.current = doc.title;
     setTitleDraft(doc.title);
-    markClean();
-    setViewMode("preview");
+    markCleanNow();
+    // 资料（抓取）默认预览，笔记（用户添加）默认编辑
+    setViewMode(doc.folder === "资料" ? "preview" : "edit");
     choose(name);
     setNotice(null);
     setError(null);
@@ -98,10 +187,7 @@ export default function DocsPanel({
 
   async function handleSelect(name: string) {
     if (name === selected) return;
-    if (dirty) {
-      dispatch({ type: "requestNav", action: { type: "select", name } });
-      return;
-    }
+    await flushSave();
     try {
       await loadDetail(name);
     } catch (e) {
@@ -109,33 +195,13 @@ export default function DocsPanel({
     }
   }
 
-  async function handleSave() {
-    if (!detail || busy) return;
-    beginOperation();
-    setError(null);
-    try {
-      const saved = await api.saveDoc(detail.name, draft, titleDraft);
-      detailRef.current = saved;
-      setDetail(saved);
-      setDraft(saved.content);
-      setTitleDraft(saved.title);
-      markClean();
-      setNotice(
-        syncMode === "auto" && saved.synced
-          ? "已保存并同步到知识库"
-          : "已保存；尚未同步到问答，请点「重新入库」",
-      );
-      await loadList();
-      onChanged();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      endOperation();
-    }
+  function handleViewModeChange(mode: MarkdownViewMode) {
+    setViewMode(mode);
+    void flushSave();
   }
 
   async function handleReingest() {
-    if (!detail || busy || dirty) return;
+    if (!detail || busy || saving || dirtyRef.current) return;
     beginOperation();
     setError(null);
     try {
@@ -162,11 +228,13 @@ export default function DocsPanel({
       choose(created.name);
       detailRef.current = created;
       setDetail(created);
+      draftRef.current = created.content;
       setDraft(created.content);
+      titleRef.current = created.title;
       setTitleDraft(created.title);
-      markClean();
+      markCleanNow();
       setViewMode("edit");
-      setNotice("已新建笔记，编辑后点「保存」");
+      setNotice("已新建笔记，切换焦点后自动保存");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -174,40 +242,26 @@ export default function DocsPanel({
     }
   }
 
-  function handleCreate() {
-    if (dirty) {
-      dispatch({ type: "requestNav", action: { type: "create" } });
-      return;
-    }
-    void createDoc();
-  }
-
-  async function confirmNav() {
-    const action = ui.dialog.kind === "unsavedNav" ? ui.dialog.action : null;
-    dismissDialog();
-    if (!action) return;
-    if (action.type === "select") {
-      try {
-        await loadDetail(action.name);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      }
-    } else {
-      await createDoc();
-    }
+  async function handleCreate() {
+    await flushSave();
+    await createDoc();
   }
 
   async function deleteConfirmed() {
     if (!detail || busy) return;
+    await flushSave();
+    dismissDialog();
     beginOperation();
     setError(null);
     try {
       await api.deleteDoc(detail.name);
       detailRef.current = null;
       setDetail(null);
+      draftRef.current = "";
       setDraft("");
+      titleRef.current = "";
       setTitleDraft("");
-      markClean();
+      markCleanNow();
       setNotice("已删除");
       const items = await loadList(false);
       if (items[0]) await loadDetail(items[0].name);
@@ -230,12 +284,15 @@ export default function DocsPanel({
         d.name.toLowerCase().includes(keyword)
       );
     });
-  const recent = ordered.filter((d) => withinDays(d.updatedAt, 30));
-  const older = ordered.filter((d) => !withinDays(d.updatedAt, 30));
+  const notes = ordered.filter((d) => d.folder === "笔记");
+  const materials = ordered.filter((d) => d.folder === "资料");
 
   // 抓取落盘的正文以 `# 标题` 开头，预览时标题单独展示，避免重复
   const previewBody =
-    detail && titleDraft && draft.startsWith(`# ${titleDraft}\n`)
+    detail &&
+    detail.folder === "资料" &&
+    titleDraft &&
+    draft.startsWith(`# ${titleDraft}\n`)
       ? draft.slice(`# ${titleDraft}\n`.length).trimStart()
       : draft;
 
@@ -245,13 +302,13 @@ export default function DocsPanel({
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
         busy={busy}
-        handleCreate={handleCreate}
+        handleCreate={() => void handleCreate()}
         filter={filter}
         setFilter={setFilter}
         ordered={ordered}
         list={list}
-        recent={recent}
-        older={older}
+        notes={notes}
+        materials={materials}
         query={query}
         setQuery={setQuery}
         handleSelect={handleSelect}
@@ -265,26 +322,25 @@ export default function DocsPanel({
           setSidebarOpen={setSidebarOpen}
           detail={detail}
           busy={busy}
+          saving={saving}
           dirty={dirty}
-          handleSave={handleSave}
           requestDelete={requestDelete}
           viewMode={viewMode}
-          setViewMode={setViewMode}
+          setViewMode={handleViewModeChange}
           handleReingest={handleReingest}
         />
         <DocsBody
           detail={detail}
           viewMode={viewMode}
           titleDraft={titleDraft}
-          setTitleDraft={setTitleDraft}
-          setDraft={setDraft}
-          markDirty={markDirty}
+          setTitleDraft={updateTitle}
+          setDraft={updateDraft}
           syncMode={syncMode}
           dirty={dirty}
           previewBody={previewBody}
           draft={draft}
-          handleSave={handleSave}
-          handleCreate={handleCreate}
+          onBlurSave={flushSave}
+          handleCreate={() => void handleCreate()}
           busy={busy}
           notice={notice}
           error={error}
@@ -294,7 +350,6 @@ export default function DocsPanel({
       <DocsDialogs
         dialog={ui.dialog}
         dismissDialog={dismissDialog}
-        confirmNav={confirmNav}
         detail={detail}
         deleteConfirmed={deleteConfirmed}
       />

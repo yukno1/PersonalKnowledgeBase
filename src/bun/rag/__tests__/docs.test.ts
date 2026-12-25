@@ -2,8 +2,8 @@
  * Markdown 文档存储与 HTML→Markdown 提取测试。
  * 隔离：所有文件读写都在临时目录，绝不碰生产 data/docs 与 data/kb.orama。
  */
-import { describe, expect, test, beforeAll, afterAll } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { describe, expect, test, beforeAll, beforeEach, afterAll } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDocsStore, contentHash, DocsError } from "../docs";
@@ -14,10 +14,14 @@ import type { Document } from "../types";
 
 let tempDir: string;
 let docsDir: string;
+let caseNo = 0;
 
 beforeAll(() => {
   tempDir = mkdtempSync(path.join(tmpdir(), "rag-docs-"));
-  docsDir = path.join(tempDir, "docs");
+});
+
+beforeEach(() => {
+  docsDir = path.join(tempDir, `case-${++caseNo}`);
 });
 
 afterAll(() => {
@@ -77,11 +81,12 @@ describe("docs 存储", () => {
     expect(contentHash("hello 中文")).not.toBe(contentHash("hello 中文!"));
   });
 
-  test("write/read/list 保留中英文与特殊字符元数据", async () => {
+  test("write/read/list 保留中英文与特殊字符元数据，抓取写入资料目录且无 hash 前缀", async () => {
     const store = createDocsStore({ dir: docsDir });
     const doc = makeDoc();
     const saved = await store.saveScraped(doc, "# 标题\n\n正文内容\n");
-    expect(saved.name).toBe("a1b2c3d4-示例：文章 _ 标题.md");
+    expect(saved.name).toBe("资料/示例：文章 _ 标题.md");
+    expect(saved.folder).toBe("资料");
     expect(saved.title).toBe(doc.title);
     expect(saved.url).toBe(doc.url);
     expect(saved.fetchedAt).toBe(doc.fetchedAt);
@@ -95,12 +100,14 @@ describe("docs 存储", () => {
     expect((await store.list(new Set()))[0]!.synced).toBe(false);
   });
 
-  test("同 id 重复抓取复用同一文件并更新标题与正文，不产生重复", async () => {
+  test("同 id 重复抓取通过 front matter 命中同一文件，标题变化则重命名且不产生重复", async () => {
     const store = createDocsStore({ dir: docsDir });
     const first = await store.saveScraped(makeDoc({ id: "11223344", title: "旧标题" }), "# 旧标题\n\n旧内容\n");
     const second = await store.saveScraped(makeDoc({ id: "11223344", title: "新标题" }), "# 新标题\n\n新内容\n");
-    expect(second.name).toBe(first.name);
-    const loaded = await store.read(first.name);
+    expect(first.name).toBe("资料/旧标题.md");
+    expect(second.name).toBe("资料/新标题.md");
+    expect(existsSync(path.join(docsDir, first.name))).toBe(false);
+    const loaded = await store.read(second.name);
     expect(loaded.title).toBe("新标题");
     expect(loaded.content).toBe("# 新标题\n\n新内容\n");
     expect((await store.list()).filter((d) => d.id === "11223344").length).toBe(1);
@@ -108,27 +115,37 @@ describe("docs 存储", () => {
 
   test("编辑后未同步，markSynced 恢复已同步", async () => {
     const store = createDocsStore({ dir: docsDir });
-    const meta = (await store.list())[0]!;
-    const name = meta.name;
-    const indexed = new Set([meta.id]);
-    await store.write({ name, content: "# 新标题\n\n用户编辑后的内容\n" });
-    expect((await store.read(name, indexed)).synced).toBe(false);
-    await store.markSynced(name);
-    expect((await store.read(name, indexed)).synced).toBe(true);
+    const saved = await store.saveScraped(makeDoc({ id: "aabbccdd" }), "# 标题\n\n正文\n");
+    const indexed = new Set([saved.id]);
+    await store.write({ name: saved.name, content: "# 新标题\n\n用户编辑后的内容\n" });
+    expect((await store.read(saved.name, indexed)).synced).toBe(false);
+    await store.markSynced(saved.name);
+    expect((await store.read(saved.name, indexed)).synced).toBe(true);
   });
 
   test("拒绝路径穿越与非法文件名", async () => {
     const store = createDocsStore({ dir: docsDir });
-    for (const bad of ["../config.json", "sub/a.md", "a..b.md", "no-md.txt"]) {
+    for (const bad of [
+      "../config.json",
+      "sub/a.md",
+      "a..b.md",
+      "no-md.txt",
+      "其他/非法.md",
+      "笔记/../坏.md",
+      "资料/sub/a.md",
+      "/etc/passwd",
+    ]) {
       await expect(store.read(bad)).rejects.toBeInstanceOf(DocsError);
       await expect(store.delete(bad)).rejects.toBeInstanceOf(DocsError);
     }
     await expect(store.read("missing.md")).rejects.toMatchObject({ code: "DOC_NOT_FOUND" });
   });
 
-  test("新建与删除文档，buildDocument 用 front matter 的 id 构造 Document", async () => {
+  test("新建笔记写入笔记目录，buildDocument 用 front matter 的 id 构造 Document", async () => {
     const store = createDocsStore({ dir: docsDir });
     const created = await store.write({ title: "本地笔记", content: "# 本地笔记\n\n自行编写\n" });
+    expect(created.name).toBe("笔记/本地笔记.md");
+    expect(created.folder).toBe("笔记");
     expect(created.id).toMatch(/^[0-9a-f]{8}$/);
     expect(created.url).toBe("");
     expect(created.synced).toBe(false);
@@ -143,13 +160,79 @@ describe("docs 存储", () => {
     expect(existsSync(path.join(docsDir, created.name))).toBe(false);
   });
 
-  test("按行解析 front matter，不把正文里的 --- 当作分隔符", async () => {
+  test("多个未命名文档按 1、2、3 递增编号，同名标题冲突同样编号", async () => {
     const store = createDocsStore({ dir: docsDir });
+    const names: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      names.push((await store.write({ content: "" })).name);
+    }
+    expect(names).toEqual([
+      "笔记/未命名文档.md",
+      "笔记/未命名文档1.md",
+      "笔记/未命名文档2.md",
+    ]);
+
+    const a = await store.write({ title: "重复标题", content: "A" });
+    const b = await store.write({ title: "重复标题", content: "B" });
+    expect(a.name).toBe("笔记/重复标题.md");
+    expect(b.name).toBe("笔记/重复标题1.md");
+    expect((await store.list()).length).toBe(5);
+  });
+
+  test("编辑器保存时按标题重命名磁盘文件，冲突编号且保留 id", async () => {
+    const store = createDocsStore({ dir: docsDir });
+    const created = await store.write({ title: "原始标题", content: "正文 A" });
+    expect(created.name).toBe("笔记/原始标题.md");
+    const other = await store.write({ title: "目标标题", content: "正文 B" });
+
+    // 标题改为已存在的文件名时自动追加编号
+    const renamed = await store.write({
+      name: created.name,
+      title: "目标标题",
+      content: "正文 A 已编辑",
+    });
+    expect(renamed.name).toBe("笔记/目标标题1.md");
+    expect(renamed.id).toBe(created.id);
+    expect(renamed.title).toBe("目标标题");
+    expect(renamed.content).toBe("正文 A 已编辑\n");
+    expect(existsSync(path.join(docsDir, created.name))).toBe(false);
+    expect(existsSync(path.join(docsDir, renamed.name))).toBe(true);
+    expect((await store.read(other.name)).content).toBe("正文 B\n");
+
+    // 标题未变时沿用原文件名
+    const same = await store.write({ name: renamed.name, title: "目标标题", content: "再次编辑" });
+    expect(same.name).toBe(renamed.name);
+    expect((await store.list()).length).toBe(2);
+
+    // markSynced 不传标题，不应触发改名
+    await store.markSynced(renamed.name);
+    expect((await store.list()).map((d) => d.name).sort()).toEqual([
+      "笔记/目标标题.md",
+      "笔记/目标标题1.md",
+    ]);
+  });
+
+  test("按行解析 front matter，旧根目录文件按 url 归入笔记或资料", async () => {
+    const store = createDocsStore({ dir: docsDir });
+    await store.list(); // 确保测试目录已创建
     const file = path.join(docsDir, "manual.md");
     writeFileSync(file, "---\nid: ff00aa11\ntitle: 手写\nurl: \nfetchedAt: 2026-01-01T00:00:00.000Z\nsyncedHash: deadbeef\n---\n\n第一段\n\n---\n\n第二段\n", "utf8");
     const doc = await store.read("manual.md", new Set(["ff00aa11"]));
+    expect(doc.folder).toBe("笔记");
     expect(doc.title).toBe("手写");
     expect(doc.content).toContain("第一段\n\n---\n\n第二段");
     expect(doc.synced).toBe(false); // 哈希与正文不一致
+
+    const legacyScraped = path.join(docsDir, "788c41d0-旧抓取.md");
+    writeFileSync(legacyScraped, "---\nid: 788c41d0\ntitle: 旧抓取\nurl: https://example.com/old\nfetchedAt: 2026-01-01T00:00:00.000Z\n---\n\n旧正文\n", "utf8");
+    const legacy = await store.read("788c41d0-旧抓取.md");
+    expect(legacy.folder).toBe("资料");
+    expect(legacy.id).toBe("788c41d0");
+
+    const notes = await store.list();
+    expect(notes.map((d) => [d.name, d.folder])).toEqual([
+      ["788c41d0-旧抓取.md", "资料"],
+      ["manual.md", "笔记"],
+    ]);
   });
 });

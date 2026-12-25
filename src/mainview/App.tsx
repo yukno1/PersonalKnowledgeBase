@@ -34,8 +34,8 @@ const TABS: Array<{
 }> = [
   { id: "chat", label: "问答", icon: MessageSquareText },
   { id: "kb", label: "知识库", icon: Database },
-  { id: "ingest", label: "抓取入库", icon: Download },
   { id: "docs", label: "文档", icon: FileText },
+  { id: "ingest", label: "抓取入库", icon: Download },
   { id: "eval", label: "评估", icon: ChartNoAxesCombined },
 ];
 

@@ -33,8 +33,8 @@ type DocsSidebarProps = {
   setFilter: (filter: "all" | "unsynced") => void;
   ordered: DocMeta[];
   list: DocMeta[];
-  recent: DocMeta[];
-  older: DocMeta[];
+  notes: DocMeta[];
+  materials: DocMeta[];
   query: string;
   setQuery: (query: string) => void;
   handleSelect: (name: string) => Promise<void>;
@@ -50,8 +50,8 @@ export default function DocsSidebar({
   setFilter,
   ordered,
   list,
-  recent,
-  older,
+  notes,
+  materials,
   query,
   setQuery,
   handleSelect,
@@ -61,40 +61,50 @@ export default function DocsSidebar({
     return (
       <button
         key={doc.name}
+        type="button"
         onClick={() => void handleSelect(doc.name)}
         className={cn(
-          "w-full text-left rounded-lg px-3 py-2.5 transition-colors",
+          "block w-full min-w-0 text-left rounded-lg px-3 py-2.5 transition-colors",
           selected === doc.name
             ? "bg-[#e4f2ec] text-foreground"
             : "text-foreground/80 hover:bg-accent hover:text-accent-foreground",
         )}
+        title={doc.title}
       >
-        <div className="flex items-center justify-between gap-1">
-          <span className="text-[13px] font-semibold truncate">
+        <div className="flex items-center justify-between gap-1 min-w-0">
+          <span className="min-w-0 flex-1 text-[13px] font-semibold truncate">
             {doc.title}
           </span>
-          {!doc.synced && (
-            <span
-              className="shrink-0 size-1.5 rounded-full bg-amber-500"
-              title="未同步到知识库"
-            />
-          )}
+          <span
+            className="shrink-0 inline-flex"
+            title={doc.synced ? "已同步" : "未同步"}
+          >
+            {doc.synced ? (
+              <Check
+                className="size-3.5 text-emerald-600"
+                aria-label="已同步"
+              />
+            ) : (
+              <CircleAlert
+                className="size-3.5 text-amber-600"
+                aria-label="未同步"
+              />
+            )}
+          </span>
         </div>
         <div className="text-[11px] text-muted-foreground truncate mt-0.5">
-          {formatDate(doc.updatedAt)} · {doc.url ? "网页抓取" : "本地笔记"} ·{" "}
+          {formatDate(doc.updatedAt)} ·{" "}
+          {doc.folder === "资料" ? "网页抓取" : "本地笔记"} ·{" "}
           {formatSize(doc.size)}
-        </div>
-        <div className="flex items-center gap-1 text-[10px] text-muted-foreground mt-1">
-          {doc.synced ? (
-            <Check className="size-3" />
-          ) : (
-            <CircleAlert className="size-3 text-amber-600" />
-          )}
-          <span>{doc.synced ? "已同步" : "未同步"}</span>
         </div>
       </button>
     );
   }
+
+  const groups = [
+    { label: "笔记", items: notes },
+    { label: "资料", items: materials },
+  ];
 
   return (
     <>
@@ -123,9 +133,6 @@ export default function DocsSidebar({
               <TooltipContent side="right">折叠侧边栏</TooltipContent>
             </Tooltip>
             <div className="flex items-center gap-1">
-              <span className="text-xs font-medium text-muted-foreground mr-1">
-                笔记
-              </span>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -189,22 +196,18 @@ export default function DocsSidebar({
                     : "没有匹配的笔记。"}
                 </p>
               )}
-              {recent.length > 0 && (
-                <div>
-                  <div className="text-[11px] text-muted-foreground px-2 pb-1.5">
-                    过去 30 天
+              {groups.map((group) => (
+                <div key={group.label}>
+                  <div className="text-[11px] font-medium text-muted-foreground px-2 pb-1.5">
+                    {group.label} {group.items.length}
                   </div>
-                  <div className="space-y-1">{recent.map(renderDocItem)}</div>
+                  {group.items.length > 0 && (
+                    <div className="space-y-1">
+                      {group.items.map(renderDocItem)}
+                    </div>
+                  )}
                 </div>
-              )}
-              {older.length > 0 && (
-                <div>
-                  <div className="text-[11px] text-muted-foreground px-2 pb-1.5">
-                    更早
-                  </div>
-                  <div className="space-y-1">{older.map(renderDocItem)}</div>
-                </div>
-              )}
+              ))}
             </div>
           </ScrollArea>
         </div>

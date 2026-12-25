@@ -129,10 +129,15 @@ export interface EmbeddingProvider {
 /** Markdown 文档保存后与 RAG 索引的同步方式 */
 export type DocsSyncMode = "manual" | "auto";
 
+/** 文档所属目录：笔记为用户添加，资料为网页抓取 */
+export type DocFolder = "笔记" | "资料";
+
 /** data/docs/ 下 .md 文件的列表元信息 */
 export interface DocMeta {
-  /** 文件名（不含路径），形如 <documentId>-<安全标题>.md */
+  /** 相对 data/docs 的文件名；新文档形如 `<folder>/<安全标题>.md`，旧文件为根目录单文件名 */
   name: string;
+  /** 所属目录；旧根目录文件按 url 归类，保证前端分组与默认视图模式一致 */
+  folder: DocFolder;
   /** front matter 中的文档 ID，与 kb.orama 的 documentId 对应 */
   id: string;
   title: string;

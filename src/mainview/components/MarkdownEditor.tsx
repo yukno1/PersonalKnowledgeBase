@@ -33,11 +33,13 @@ function extractCode(node: ReactNode): { code: string; lang: string } {
 export default function MarkdownEditor({
   content,
   onChange,
+  onBlur,
   onSave,
   mode,
 }: {
   content: string;
   onChange: (value: string) => void;
+  onBlur?: () => void;
   onSave?: () => void;
   mode: MarkdownViewMode;
 }) {
@@ -46,6 +48,7 @@ export default function MarkdownEditor({
       <Textarea
         value={content}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         onKeyDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
             e.preventDefault();
@@ -53,7 +56,7 @@ export default function MarkdownEditor({
           }
         }}
         spellCheck={false}
-        placeholder="在此编辑 Markdown 正文…（Ctrl+S 保存）"
+        placeholder="在此编辑 Markdown 正文…（切换焦点自动保存，Ctrl+S 立即保存）"
         className="min-h-[420px] resize-none border-0 p-0 shadow-none font-mono text-sm leading-relaxed focus-visible:border-0 focus-visible:ring-0"
       />
     );
