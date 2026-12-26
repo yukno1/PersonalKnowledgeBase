@@ -43,10 +43,28 @@ describe("DocsPanel 交互状态机（行为锁定）", () => {
     ).toBe(true);
   });
 
-  test("删除确认弹窗与 dismissDialog", () => {
-    const deleteDialog = reduce(initial, { type: "requestDelete" });
-    expect(deleteDialog.dialog).toEqual({ kind: "delete" });
-    expect(reduce(deleteDialog, { type: "dismissDialog" }).dialog).toEqual({
+  test("删除与重命名弹窗互斥，并可通过 dismissDialog 关闭", () => {
+    const deleteDialog = reduce(initial, {
+      type: "requestDelete",
+      name: "笔记/a.md",
+      title: "a",
+    });
+    expect(deleteDialog.dialog).toEqual({
+      kind: "delete",
+      name: "笔记/a.md",
+      title: "a",
+    });
+    const renameDialog = reduce(deleteDialog, {
+      type: "requestRename",
+      name: "笔记/b.md",
+      title: "b",
+    });
+    expect(renameDialog.dialog).toEqual({
+      kind: "rename",
+      name: "笔记/b.md",
+      title: "b",
+    });
+    expect(reduce(renameDialog, { type: "dismissDialog" }).dialog).toEqual({
       kind: "none",
     });
     expect(reduce(initial, { type: "dismissDialog" })).toBe(initial);
@@ -56,7 +74,11 @@ describe("DocsPanel 交互状态机（行为锁定）", () => {
     const state = reduce(reduce(initial, { type: "markDirty" }), {
       type: "beginOperation",
     });
-    const withDialog = reduce(state, { type: "requestDelete" });
+    const withDialog = reduce(state, {
+      type: "requestDelete",
+      name: "笔记/a.md",
+      title: "a",
+    });
     expect(withDialog.operation).toBe("working");
     expect(withDialog.dialog.kind).toBe("delete");
     const ended = reduce(withDialog, { type: "endOperation" });
@@ -72,7 +94,7 @@ describe("DocsPanel 交互状态机（行为锁定）", () => {
     const original: DocsInteractionState = {
       ...initial,
       dirty: true,
-      dialog: { kind: "delete" },
+      dialog: { kind: "delete", name: "笔记/a.md", title: "a" },
     };
     const snapshot = structuredClone(original);
     reduce(original, { type: "beginOperation" });

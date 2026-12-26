@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { ExternalLink, FilePlus2 } from "lucide-react";
 import { Button } from "@/mainview/components/ui/button";
 import { Input } from "@/mainview/components/ui/input";
@@ -16,6 +17,9 @@ type DocsBodyProps = {
   previewBody: string;
   draft: string;
   onBlurSave: () => Promise<void>;
+  textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  onSelectionChange?: (start: number, end: number) => void;
+  onTitleEnter?: () => void;
   handleCreate: () => void;
   busy: boolean;
 };
@@ -31,6 +35,9 @@ export default function DocsBody({
   previewBody,
   draft,
   onBlurSave,
+  textareaRef,
+  onSelectionChange,
+  onTitleEnter,
   handleCreate,
   busy,
 }: DocsBodyProps) {
@@ -46,6 +53,12 @@ export default function DocsBody({
             <Input
               value={titleDraft}
               onChange={(e) => setTitleDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  onTitleEnter?.();
+                }
+              }}
               onBlur={() => void onBlurSave()}
               className="h-auto rounded-none border-0 border-b border-border px-0 pb-2 text-2xl font-bold shadow-none focus-visible:border-primary focus-visible:ring-0"
               placeholder="文档标题"
@@ -82,6 +95,8 @@ export default function DocsBody({
             onChange={setDraft}
             onBlur={() => void onBlurSave()}
             onSave={() => void onBlurSave()}
+            onSelectionChange={onSelectionChange}
+            textareaRef={textareaRef}
           />
         </div>
       ) : (

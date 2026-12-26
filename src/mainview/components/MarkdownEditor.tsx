@@ -1,4 +1,4 @@
-import { isValidElement, type ReactNode } from "react";
+import { isValidElement, type ReactNode, type RefObject } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Textarea } from "@/mainview/components/ui/textarea";
@@ -35,19 +35,36 @@ export default function MarkdownEditor({
   onChange,
   onBlur,
   onSave,
+  onSelectionChange,
+  textareaRef,
   mode,
 }: {
   content: string;
   onChange: (value: string) => void;
   onBlur?: () => void;
   onSave?: () => void;
+  onSelectionChange?: (start: number, end: number) => void;
+  textareaRef?: RefObject<HTMLTextAreaElement | null>;
   mode: MarkdownViewMode;
 }) {
   if (mode === "edit") {
     return (
       <Textarea
+        ref={textareaRef}
         value={content}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          onChange(e.target.value);
+          onSelectionChange?.(
+            e.currentTarget.selectionStart,
+            e.currentTarget.selectionEnd,
+          );
+        }}
+        onSelect={(e) =>
+          onSelectionChange?.(
+            e.currentTarget.selectionStart,
+            e.currentTarget.selectionEnd,
+          )
+        }
         onBlur={onBlur}
         onKeyDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {

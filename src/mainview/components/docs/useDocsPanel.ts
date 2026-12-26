@@ -1,8 +1,21 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { DocDetail, DocMeta, DocsSyncMode } from "../../../shared/types";
 import { api } from "../../api";
 import type { MarkdownViewMode } from "../MarkdownEditor";
+import {
+  firstNonEmptyLineEnd,
+  selectionFormat,
+  toggleEmphasis,
+  toggleHeading,
+  type ActiveFormat,
+  type EmphasisKind,
+  type MarkdownSelectionEdit,
+  type ToggleHeadingLevel,
+} from "./formatting";
+import { readStaged, reconcileStaged, writeStaged } from "./staging";
 import { docsInteractionReducer, initialInteractionState } from "./state";
+
+const EMPTY_FORMAT: ActiveFormat = { heading: 0, bold: false, italic: false };
 
 /** 文档状态栏展示内容，由 useDocsPanel 上报给外层统一状态栏 */
 export type DocStatus = {
@@ -37,7 +50,6 @@ export function useDocsPanel({
   const [syncMode, setSyncMode] = useState<DocsSyncMode>("manual");
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const [viewMode, setViewMode] = useState<MarkdownViewMode>("preview");
   const [filter, setFilter] = useState<"all" | "unsynced">("all");
   const [query, setQuery] = useState("");
@@ -49,6 +61,16 @@ export function useDocsPanel({
   const dirty = ui.dirty;
   const dirtyRef = useRef(false);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [activeFormat, setActiveFormat] = useState<ActiveFormat>(EMPTY_FORMAT);
+  // 暂存区按知识库持久化，像 Git index 一样记住待入库文件
+  const [staged, setStaged] = useState<string[]>(() => readStaged(kb));
+  const [committing, setCommitting] = useState(false);
+  const [commitError, setCommitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    writeStaged(kb, staged);
+  }, [kb, staged]);
 
   const beginOperation = () => dispatch({ type: "beginOperation" });
   const endOperation = () => dispatch({ type: "endOperation" });
@@ -61,7 +83,10 @@ export function useDocsPanel({
     dispatch({ type: "markClean" });
   };
   const dismissDialog = () => dispatch({ type: "dismissDialog" });
-  const requestDelete = () => dispatch({ type: "requestDelete" });
+  const requestDelete = (name: string, title: string) =>
+    dispatch({ type: "requestDelete", name, title });
+  const requestRename = (name: string, title: string) =>
+    dispatch({ type: "requestRename", name, title });
 
   function choose(name: string | null) {
     selectedRef.current = name;
@@ -80,9 +105,56 @@ export function useDocsPanel({
     markDirtyNow();
   }
 
+  const handleSelectionChange = useCallback((start: number, end: number) => {
+    setActiveFormat(selectionFormat(draftRef.current, start, end));
+  }, []);
+
+  /** 写入格式化结果并恢复选区，避免受控 textarea 更新后光标丢失 */
+  function applySelectionEdit(next: MarkdownSelectionEdit) {
+    if (next.content === draftRef.current) return;
+    updateDraft(next.content);
+    setActiveFormat(selectionFormat(next.content, next.start, next.end));
+    requestAnimationFrame(() => {
+      const target = textareaRef.current;
+      if (!target) return;
+      target.focus();
+      target.setSelectionRange(next.start, next.end);
+    });
+  }
+
+  function currentSelection() {
+    const el = textareaRef.current;
+    return { start: el?.selectionStart ?? 0, end: el?.selectionEnd ?? 0 };
+  }
+
+  /** 工具栏标题按钮：作用于光标所在行（或选区覆盖的各行） */
+  function handleHeading(level: ToggleHeadingLevel) {
+    const { start, end } = currentSelection();
+    applySelectionEdit(toggleHeading(draftRef.current, start, end, level));
+  }
+
+  /** 工具栏加粗/斜体按钮：包裹或取消包裹选中文字 */
+  function handleEmphasis(kind: EmphasisKind) {
+    const { start, end } = currentSelection();
+    applySelectionEdit(toggleEmphasis(draftRef.current, start, end, kind));
+  }
+
+  /** 标题按回车：焦点移到正文第一个非空行末尾，并同步工具栏高亮 */
+  function handleTitleEnter() {
+    const pos = firstNonEmptyLineEnd(draftRef.current);
+    handleSelectionChange(pos, pos);
+    requestAnimationFrame(() => {
+      const target = textareaRef.current;
+      if (!target) return;
+      target.focus();
+      target.setSelectionRange(pos, pos);
+    });
+  }
+
   async function loadList(keepSelection = true) {
     const items = await api.docs(kb);
     setList(items);
+    setStaged((prev) => reconcileStaged(prev, items));
     if (
       !keepSelection ||
       !selectedRef.current ||
@@ -121,7 +193,6 @@ export function useDocsPanel({
       content: draftRef.current,
       title: titleRef.current,
     };
-    setSaving(true);
     setError(null);
     try {
       const saved = await api.saveDoc(
@@ -130,8 +201,13 @@ export function useDocsPanel({
         snapshot.title,
         kb,
       );
-      // 标题即文件名：改名后更新选中项，后续读取/删除/重新入库都用新文件名
-      if (saved.name !== snapshot.name) choose(saved.name);
+      // 标题即文件名：改名后更新选中项与暂存区，后续读取/删除/入库都用新文件名
+      if (saved.name !== snapshot.name) {
+        choose(saved.name);
+        setStaged((prev) =>
+          prev.map((n) => (n === snapshot.name ? saved.name : n)),
+        );
+      }
       // 保存期间用户继续输入时保留最新草稿与 dirty 状态，等待下一次自动保存
       const unchanged =
         detailRef.current?.name === snapshot.name &&
@@ -151,8 +227,6 @@ export function useDocsPanel({
       onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -185,6 +259,7 @@ export function useDocsPanel({
     setDraft(doc.content);
     titleRef.current = doc.title;
     setTitleDraft(doc.title);
+    setActiveFormat(selectionFormat(doc.content, 0, 0));
     markCleanNow();
     // 资料（抓取）默认预览，笔记（用户添加）默认编辑
     setViewMode(doc.folder === "资料" ? "preview" : "edit");
@@ -209,25 +284,71 @@ export function useDocsPanel({
 
   function handleViewModeChange(mode: MarkdownViewMode) {
     setViewMode(mode);
+    if (mode === "edit") {
+      setActiveFormat(selectionFormat(draftRef.current, 0, 0));
+    }
     void flushSave();
   }
 
-  async function handleReingest() {
-    if (!detail || busy || saving || dirtyRef.current) return;
-    beginOperation();
-    setError(null);
+  function stageDoc(name: string) {
+    setStaged((prev) => (prev.includes(name) ? prev : [...prev, name]));
+    setCommitError(null);
+  }
+
+  function unstageDoc(name: string) {
+    setStaged((prev) => prev.filter((n) => n !== name));
+  }
+
+  function stageAll() {
+    setStaged(list.filter((d) => !d.synced).map((d) => d.name));
+    setCommitError(null);
+  }
+
+  function clearStaged() {
+    setStaged([]);
+  }
+
+  /** 入库暂存区全部文件：先落盘草稿，再逐个重新分块/向量化并回写 syncedHash */
+  async function handleCommit() {
+    if (committing || busy) return;
+    setCommitting(true);
+    setCommitError(null);
     try {
-      const res = await api.reingestDoc(detail.name, kb);
-      setNotice(`已重新入库：${res.chunks} 个片段`);
-      const updated = await api.doc(detail.name, kb);
-      detailRef.current = updated;
-      setDetail(updated);
+      await flushSave();
+      if (dirtyRef.current) {
+        setCommitError("当前文档保存失败，入库已取消");
+        setError("当前文档保存失败，入库已取消");
+        return;
+      }
+      // 以服务端最新状态为准，避免暂存已同步或已删除的文件
+      const latest = await api.docs(kb);
+      setList(latest);
+      const targets = reconcileStaged(staged, latest);
+      setStaged(targets);
+      let chunks = 0;
+      let done = 0;
+      for (const name of targets) {
+        try {
+          const res = await api.reingestDoc(name, kb);
+          chunks += res.chunks;
+          done += 1;
+          setStaged((prev) => prev.filter((n) => n !== name));
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e);
+          setCommitError(`《${name}》入库失败：${message}`);
+          setError(message);
+          break;
+        }
+      }
       await loadList();
       onChanged();
+      if (done > 0) setNotice(`已入库 ${done} 个文件，共 ${chunks} 个片段`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      setCommitError(message);
+      setError(message);
     } finally {
-      endOperation();
+      setCommitting(false);
     }
   }
 
@@ -244,6 +365,7 @@ export function useDocsPanel({
       setDraft(created.content);
       titleRef.current = created.title;
       setTitleDraft(created.title);
+      setActiveFormat(selectionFormat(created.content, 0, 0));
       markCleanNow();
       setViewMode("edit");
       setNotice("已新建笔记，切换焦点后自动保存");
@@ -260,27 +382,69 @@ export function useDocsPanel({
     await createDoc();
   }
 
-  async function deleteConfirmed() {
-    if (!detail || busy) return;
+  async function deleteConfirmed(name: string) {
+    if (busy) return;
     await flushSave();
     dismissDialog();
     beginOperation();
     setError(null);
     try {
-      await api.deleteDoc(detail.name, kb);
-      detailRef.current = null;
-      setDetail(null);
-      draftRef.current = "";
-      setDraft("");
-      titleRef.current = "";
-      setTitleDraft("");
-      markCleanNow();
+      await api.deleteDoc(name, kb);
+      if (selectedRef.current === name) {
+        detailRef.current = null;
+        setDetail(null);
+        draftRef.current = "";
+        setDraft("");
+        titleRef.current = "";
+        setTitleDraft("");
+        setActiveFormat(EMPTY_FORMAT);
+        markCleanNow();
+      }
       setNotice("已删除");
       const items = await loadList(false);
-      if (items[0]) await loadDetail(items[0].name);
+      if (!detailRef.current && items[0]) await loadDetail(items[0].name);
       onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      endOperation();
+    }
+  }
+
+  /** 重命名：标题即文件名，复用保存链路以复用原子落盘与自动同步 */
+  async function renameConfirmed(
+    name: string,
+    title: string,
+  ): Promise<string | null> {
+    if (busy) return "正在处理其他操作";
+    await flushSave();
+    beginOperation();
+    setError(null);
+    try {
+      const doc = await api.doc(name, kb);
+      const saved = await api.saveDoc(name, doc.content, title, kb);
+      setStaged((prev) =>
+        prev.map((n) => (n === name ? saved.name : n)),
+      );
+      if (selectedRef.current === name) {
+        choose(saved.name);
+        detailRef.current = saved;
+        setDetail(saved);
+        draftRef.current = saved.content;
+        setDraft(saved.content);
+        titleRef.current = saved.title;
+        setTitleDraft(saved.title);
+        setActiveFormat(selectionFormat(saved.content, 0, 0));
+        markCleanNow();
+      }
+      setNotice(`已重命名为《${saved.title}》`);
+      await loadList();
+      onChanged();
+      return null;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      setError(message);
+      return message;
     } finally {
       endOperation();
     }
@@ -333,6 +497,8 @@ export function useDocsPanel({
       setQuery,
       handleSelect,
       selected,
+      requestRename,
+      requestDelete,
     },
     editor: {
       detail,
@@ -346,17 +512,31 @@ export function useDocsPanel({
       previewBody,
       draft,
       onBlurSave: flushSave,
+      textareaRef,
+      onSelectionChange: handleSelectionChange,
+      onTitleEnter: handleTitleEnter,
+      activeFormat,
+      onHeading: handleHeading,
+      onEmphasis: handleEmphasis,
       handleCreate: () => void handleCreate(),
       busy,
-      saving,
-      requestDelete,
-      handleReingest,
+    },
+    ingest: {
+      list,
+      staged,
+      committing,
+      error: commitError,
+      onStage: stageDoc,
+      onUnstage: unstageDoc,
+      onStageAll: stageAll,
+      onClearStaged: clearStaged,
+      onCommit: handleCommit,
     },
     dialogs: {
       dialog: ui.dialog,
       dismissDialog,
-      detail,
       deleteConfirmed,
+      renameConfirmed,
     },
   };
 }

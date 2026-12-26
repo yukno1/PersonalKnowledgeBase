@@ -32,6 +32,7 @@ import type { Chunk, KnowledgeBaseInfo, StoreStats } from "../../shared/types";
 import { api } from "../api";
 import DocsBody from "./docs/DocsBody";
 import DocsDialogs from "./docs/DocsDialogs";
+import DocsIngestPanel from "./docs/DocsIngestPanel";
 import DocsSidebar from "./docs/DocsSidebar";
 import DocsToolbar from "./docs/DocsToolbar";
 import { useDocsPanel, type DocStatus } from "./docs/useDocsPanel";
@@ -70,6 +71,7 @@ export default function KnowledgeBase({
   const [createName, setCreateName] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [actionKb, setActionKb] = useState("");
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameName, setRenameName] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
@@ -131,10 +133,10 @@ export default function KnowledgeBase({
     setRenaming(true);
     setRenameError(null);
     try {
-      const renamed = await api.renameKb(kb, renameName);
+      const renamed = await api.renameKb(actionKb, renameName);
       setRenameOpen(false);
       setRenameName("");
-      await onKbRenamed(kb, renamed.name);
+      await onKbRenamed(actionKb, renamed.name);
     } catch (e) {
       setRenameError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -146,9 +148,9 @@ export default function KnowledgeBase({
     setDeleting(true);
     setDeleteError(null);
     try {
-      await api.deleteKb(kb);
+      await api.deleteKb(actionKb);
       setDeleteOpen(false);
-      await onKbDeleted(kb);
+      await onKbDeleted(actionKb);
       onViewChange("overview");
     } catch (e) {
       setDeleteError(e instanceof Error ? e.message : String(e));
@@ -173,12 +175,14 @@ export default function KnowledgeBase({
           setCreateError(null);
           setCreateOpen(true);
         }}
-        onKbRename={() => {
-          setRenameName(kb);
+        onKbRename={(name) => {
+          setActionKb(name);
+          setRenameName(name);
           setRenameError(null);
           setRenameOpen(true);
         }}
-        onKbDelete={() => {
+        onKbDelete={(name) => {
+          setActionKb(name);
           setDeleteError(null);
           setDeleteOpen(true);
         }}
@@ -187,31 +191,35 @@ export default function KnowledgeBase({
 
       <div className="flex-1 min-w-0 flex flex-col">
         {view === "docs" ? (
-          <div className="flex-1 min-h-0 flex flex-col">
-            <DocsToolbar
-              detail={docs.editor.detail}
-              busy={docs.editor.busy}
-              saving={docs.editor.saving}
-              dirty={docs.editor.dirty}
-              requestDelete={docs.editor.requestDelete}
-              viewMode={docs.editor.viewMode}
-              setViewMode={docs.editor.setViewMode}
-              handleReingest={docs.editor.handleReingest}
-            />
-            <DocsBody
-              detail={docs.editor.detail}
-              viewMode={docs.editor.viewMode}
-              titleDraft={docs.editor.titleDraft}
-              setTitleDraft={docs.editor.setTitleDraft}
-              setDraft={docs.editor.setDraft}
-              syncMode={docs.editor.syncMode}
-              dirty={docs.editor.dirty}
-              previewBody={docs.editor.previewBody}
-              draft={docs.editor.draft}
-              onBlurSave={docs.editor.onBlurSave}
-              handleCreate={docs.editor.handleCreate}
-              busy={docs.editor.busy}
-            />
+          <div className="flex-1 min-h-0 flex">
+            <div className="flex-1 min-w-0 flex flex-col">
+              <DocsToolbar
+                detail={docs.editor.detail}
+                viewMode={docs.editor.viewMode}
+                setViewMode={docs.editor.setViewMode}
+                activeFormat={docs.editor.activeFormat}
+                onHeading={docs.editor.onHeading}
+                onEmphasis={docs.editor.onEmphasis}
+              />
+              <DocsBody
+                detail={docs.editor.detail}
+                viewMode={docs.editor.viewMode}
+                titleDraft={docs.editor.titleDraft}
+                setTitleDraft={docs.editor.setTitleDraft}
+                setDraft={docs.editor.setDraft}
+                syncMode={docs.editor.syncMode}
+                dirty={docs.editor.dirty}
+                previewBody={docs.editor.previewBody}
+                draft={docs.editor.draft}
+                onBlurSave={docs.editor.onBlurSave}
+                textareaRef={docs.editor.textareaRef}
+                onSelectionChange={docs.editor.onSelectionChange}
+                onTitleEnter={docs.editor.onTitleEnter}
+                handleCreate={docs.editor.handleCreate}
+                busy={docs.editor.busy}
+              />
+            </div>
+            <DocsIngestPanel {...docs.ingest} />
             <DocsDialogs {...docs.dialogs} />
           </div>
         ) : (
@@ -356,7 +364,7 @@ export default function KnowledgeBase({
           <DialogHeader>
             <DialogTitle>重命名知识库</DialogTitle>
             <DialogDescription>
-              将磁盘文件夹 data/kbs/{kb}/ 改名为新名称，索引与 Markdown
+              将磁盘文件夹 data/kbs/{actionKb}/ 改名为新名称，索引与 Markdown
               内容保持不变。
             </DialogDescription>
           </DialogHeader>
@@ -390,10 +398,10 @@ export default function KnowledgeBase({
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除知识库「{kb}」？</AlertDialogTitle>
+            <AlertDialogTitle>删除知识库「{actionKb}」？</AlertDialogTitle>
             <AlertDialogDescription>
-              此操作不可撤销，将删除 data/kbs/{kb}/ 整个文件夹，包括其中所有
-              Markdown 文档与向量索引。
+              此操作不可撤销，将删除 data/kbs/{actionKb}/
+              整个文件夹，包括其中所有 Markdown 文档与向量索引。
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && (

@@ -1,6 +1,19 @@
 import type { ReactNode } from "react";
-import { Database, FileText, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  Database,
+  EllipsisVertical,
+  FileText,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/mainview/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/mainview/components/ui/dropdown-menu";
 import { ScrollArea } from "@/mainview/components/ui/scroll-area";
 import {
   Tooltip,
@@ -30,8 +43,8 @@ export default function KbSidebar({
   view: KbView;
   onViewChange: (view: KbView) => void;
   onKbCreate: () => void;
-  onKbRename: () => void;
-  onKbDelete: () => void;
+  onKbRename: (name: string) => void;
+  onKbDelete: (name: string) => void;
   docsSidebar: ReactNode;
 }) {
   return (
@@ -63,47 +76,52 @@ export default function KbSidebar({
                 </p>
               )}
               {kbs.map((item) => (
-                <button
+                <div
                   key={item.name}
-                  type="button"
-                  onClick={() => onKbSelect(item.name)}
-                  title={item.name}
                   className={cn(
-                    "w-full flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold transition-colors",
+                    "flex items-center rounded-lg pr-1.5 transition-colors",
                     item.name === kb
                       ? "bg-[#e4f2ec] text-foreground"
                       : "text-foreground/80 hover:bg-accent hover:text-accent-foreground",
                   )}
                 >
-                  <Database className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onKbSelect(item.name)}
+                    title={item.name}
+                    className="min-w-0 flex-1 flex items-center gap-2 pl-3 py-2.5 text-left text-[13px] font-semibold"
+                  >
+                    <Database className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  </button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={`${item.name} 更多操作`}
+                        className="size-6 shrink-0 flex items-center justify-center rounded-md text-muted-foreground opacity-60 transition-colors hover:bg-foreground/10 hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none data-[state=open]:bg-foreground/10 data-[state=open]:text-foreground data-[state=open]:opacity-100"
+                      >
+                        <EllipsisVertical className="size-3.5" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" sideOffset={4}>
+                      <DropdownMenuItem onSelect={() => onKbRename(item.name)}>
+                        <Pencil />
+                        重命名
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => onKbDelete(item.name)}
+                      >
+                        <Trash2 />
+                        删除
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               ))}
             </div>
           </ScrollArea>
-
-          <div className="p-2 border-t border-border flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-1 px-2"
-              disabled={!kb}
-              onClick={onKbRename}
-            >
-              <Pencil />
-              重命名
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-1 px-2 text-destructive hover:text-destructive"
-              disabled={!kb}
-              onClick={onKbDelete}
-            >
-              <Trash2 />
-              删除
-            </Button>
-          </div>
         </div>
       ) : (
         <div className="flex-1 min-h-0">{docsSidebar}</div>

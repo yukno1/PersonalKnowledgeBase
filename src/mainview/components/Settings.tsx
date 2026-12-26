@@ -198,7 +198,7 @@ export default function Settings({
           </p>
           <p>
             Markdown 同步方式：manual
-            只保存文件，需在知识库页「文档」视图点「重新入库」才会更新问答；auto
+            只保存文件，需在知识库页「文档」视图右侧入库栏将文件加入暂存区并点「入库」才会更新问答；auto
             在保存时自动重新分块并向量化（本地 ONNX 模型下会稍慢）。
           </p>
           {onnxHint && (

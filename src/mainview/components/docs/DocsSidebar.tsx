@@ -1,4 +1,13 @@
-import { Check, ChevronDown, CircleAlert, Plus, Search } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  CircleAlert,
+  EllipsisVertical,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/mainview/components/ui/button";
 import {
   DropdownMenu,
@@ -30,6 +39,8 @@ type DocsSidebarProps = {
   setQuery: (query: string) => void;
   handleSelect: (name: string) => Promise<void>;
   selected: string | null;
+  requestRename: (name: string, title: string) => void;
+  requestDelete: (name: string, title: string) => void;
 };
 
 export default function DocsSidebar({
@@ -45,48 +56,80 @@ export default function DocsSidebar({
   setQuery,
   handleSelect,
   selected,
+  requestRename,
+  requestDelete,
 }: DocsSidebarProps) {
   function renderDocItem(doc: DocMeta) {
     return (
-      <button
+      <div
         key={doc.name}
-        type="button"
-        onClick={() => void handleSelect(doc.name)}
         className={cn(
-          "block w-full min-w-0 text-left rounded-lg px-3 py-2.5 transition-colors",
+          "flex items-center rounded-lg pr-1 transition-colors",
           selected === doc.name
             ? "bg-[#e4f2ec] text-foreground"
             : "text-foreground/80 hover:bg-accent hover:text-accent-foreground",
         )}
-        title={doc.title}
       >
-        <div className="flex items-center justify-between gap-1 min-w-0">
-          <span className="min-w-0 flex-1 text-[13px] font-semibold truncate">
-            {doc.title}
-          </span>
-          <span
-            className="shrink-0 inline-flex"
-            title={doc.synced ? "已同步" : "未同步"}
-          >
-            {doc.synced ? (
-              <Check
-                className="size-3.5 text-emerald-600"
-                aria-label="已同步"
-              />
-            ) : (
-              <CircleAlert
-                className="size-3.5 text-amber-600"
-                aria-label="未同步"
-              />
-            )}
-          </span>
-        </div>
-        <div className="text-[11px] text-muted-foreground truncate mt-0.5">
-          {formatDate(doc.updatedAt)} ·{" "}
-          {doc.folder === "资料" ? "网页抓取" : "本地笔记"} ·{" "}
-          {formatSize(doc.size)}
-        </div>
-      </button>
+        <button
+          type="button"
+          onClick={() => void handleSelect(doc.name)}
+          className="flex-1 min-w-0 pl-3 pr-1 py-2.5 text-left"
+          title={doc.title}
+        >
+          <div className="flex items-center justify-between gap-1 min-w-0">
+            <span className="min-w-0 flex-1 text-[13px] font-semibold truncate">
+              {doc.title}
+            </span>
+            <span
+              className="shrink-0 inline-flex"
+              title={doc.synced ? "已同步" : "未同步"}
+            >
+              {doc.synced ? (
+                <Check
+                  className="size-3.5 text-emerald-600"
+                  aria-label="已同步"
+                />
+              ) : (
+                <CircleAlert
+                  className="size-3.5 text-amber-600"
+                  aria-label="未同步"
+                />
+              )}
+            </span>
+          </div>
+          <div className="text-[11px] text-muted-foreground truncate mt-0.5">
+            {formatDate(doc.updatedAt)} ·{" "}
+            {doc.folder === "资料" ? "网页抓取" : "本地笔记"} ·{" "}
+            {formatSize(doc.size)}
+          </div>
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`${doc.title} 更多操作`}
+              className="size-6 shrink-0 flex items-center justify-center rounded-md text-muted-foreground opacity-60 transition-colors hover:bg-foreground/10 hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none data-[state=open]:bg-foreground/10 data-[state=open]:text-foreground data-[state=open]:opacity-100"
+            >
+              <EllipsisVertical className="size-3.5" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" sideOffset={4}>
+            <DropdownMenuItem
+              onSelect={() => requestRename(doc.name, doc.title)}
+            >
+              <Pencil />
+              重命名
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => requestDelete(doc.name, doc.title)}
+            >
+              <Trash2 />
+              删除
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     );
   }
 

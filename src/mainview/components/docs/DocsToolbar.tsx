@@ -1,4 +1,4 @@
-import { Eye, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Bold, Eye, Italic, Pencil } from "lucide-react";
 import { Button } from "@/mainview/components/ui/button";
 import {
   Tooltip,
@@ -7,79 +7,95 @@ import {
 } from "@/mainview/components/ui/tooltip";
 import type { DocDetail } from "../../../shared/types";
 import type { MarkdownViewMode } from "../MarkdownEditor";
+import type {
+  ActiveFormat,
+  EmphasisKind,
+  ToggleHeadingLevel,
+} from "./formatting";
 
 type DocsToolbarProps = {
   detail: DocDetail | null;
-  busy: boolean;
-  saving: boolean;
-  dirty: boolean;
-  requestDelete: () => void;
   viewMode: MarkdownViewMode;
   setViewMode: (mode: MarkdownViewMode) => void;
-  handleReingest: () => Promise<void>;
+  activeFormat: ActiveFormat;
+  onHeading: (level: ToggleHeadingLevel) => void;
+  onEmphasis: (kind: EmphasisKind) => void;
 };
 
 export default function DocsToolbar({
   detail,
-  busy,
-  saving,
-  dirty,
-  requestDelete,
   viewMode,
   setViewMode,
-  handleReingest,
+  activeFormat,
+  onHeading,
+  onEmphasis,
 }: DocsToolbarProps) {
   return (
-    <div className="h-11 shrink-0 pl-10 pr-4 flex items-center justify-between border-b border-border">
-      <div className="flex items-center gap-2 min-w-0">
+    <div className="shrink-0 border-b border-border">
+      <div className="h-11 pl-10 pr-4 flex items-center justify-end">
         {detail && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={requestDelete}
-            disabled={busy}
-            className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-          >
-            <Trash2 />
-            删除
-          </Button>
+          <div className="flex items-center gap-2 shrink-0">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  onClick={() =>
+                    setViewMode(viewMode === "preview" ? "edit" : "preview")
+                  }
+                  aria-label={
+                    viewMode === "preview" ? "切换到编辑" : "切换到预览"
+                  }
+                >
+                  {viewMode === "preview" ? <Eye /> : <Pencil />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {viewMode === "preview" ? "切换到编辑" : "切换到预览"}
+              </TooltipContent>
+            </Tooltip>
+          </div>
         )}
       </div>
 
-      {detail && (
-        <div className="flex items-center gap-2 shrink-0">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                onClick={() =>
-                  setViewMode(viewMode === "preview" ? "edit" : "preview")
-                }
-                aria-label={
-                  viewMode === "preview" ? "切换到编辑" : "切换到预览"
-                }
-              >
-                {viewMode === "preview" ? <Eye /> : <Pencil />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {viewMode === "preview" ? "切换到编辑" : "切换到预览"}
-            </TooltipContent>
-          </Tooltip>
+      {detail && viewMode === "edit" && (
+        <div className="h-9 px-10 flex items-center gap-1 border-t border-border/70">
+          {([1, 2, 3] as const).map((level) => (
+            <Button
+              key={level}
+              type="button"
+              size="xs"
+              variant={activeFormat.heading === level ? "secondary" : "ghost"}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onHeading(level)}
+              title={`设为 ${level} 级标题，再次点击恢复普通行`}
+              className="font-mono"
+            >
+              H{level}
+            </Button>
+          ))}
+          <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
           <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void handleReingest()}
-            disabled={busy || saving || dirty}
-            title={
-              dirty || saving
-                ? "请先完成自动保存"
-                : "按当前正文重新分块、向量化并更新索引"
-            }
+            type="button"
+            size="xs"
+            variant={activeFormat.bold ? "secondary" : "ghost"}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onEmphasis("bold")}
+            aria-label="加粗"
+            title="加粗：包裹 **选中文字**，再次点击取消"
           >
-            <RefreshCw />
-            重新入库
+            <Bold />
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant={activeFormat.italic ? "secondary" : "ghost"}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onEmphasis("italic")}
+            aria-label="斜体"
+            title="斜体：包裹 *选中文字*，再次点击取消"
+          >
+            <Italic />
           </Button>
         </div>
       )}

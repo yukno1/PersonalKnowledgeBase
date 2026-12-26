@@ -1,5 +1,8 @@
-/** 互斥的确认弹窗：无弹窗 / 删除确认 */
-export type DocsDialog = { kind: "none" } | { kind: "delete" };
+/** 互斥的弹窗：无弹窗 / 删除确认 / 重命名 */
+export type DocsDialog =
+  | { kind: "none" }
+  | { kind: "delete"; name: string; title: string }
+  | { kind: "rename"; name: string; title: string };
 
 /** 异步操作状态 */
 export type DocsOperation = "idle" | "working";
@@ -22,7 +25,8 @@ export type DocsInteractionAction =
   | { type: "markDirty" }
   | { type: "markClean" }
   | { type: "setSidebarOpen"; open: boolean }
-  | { type: "requestDelete" }
+  | { type: "requestDelete"; name: string; title: string }
+  | { type: "requestRename"; name: string; title: string }
   | { type: "dismissDialog" };
 
 export const initialInteractionState: DocsInteractionState = {
@@ -48,7 +52,15 @@ export function docsInteractionReducer(
     case "setSidebarOpen":
       return { ...state, sidebarOpen: action.open };
     case "requestDelete":
-      return { ...state, dialog: { kind: "delete" } };
+      return {
+        ...state,
+        dialog: { kind: "delete", name: action.name, title: action.title },
+      };
+    case "requestRename":
+      return {
+        ...state,
+        dialog: { kind: "rename", name: action.name, title: action.title },
+      };
     case "dismissDialog":
       return state.dialog.kind === "none"
         ? state
