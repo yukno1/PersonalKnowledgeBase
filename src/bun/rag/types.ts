@@ -61,12 +61,31 @@ export interface SourceRef {
   text: string;
 }
 
-/** 带溯源的问答结果 */
+/**
+ * 单次问答执行轨迹中的一步（真实链路事件，不是伪造的大模型思维链）。
+ * 同一个 id 会先以 running 发出、再以 done/error 发出，前端按 id 合并展示。
+ */
+export type TraceStepKind = "embedding" | "tool" | "reasoning" | "generation" | "evaluation";
+
+export interface TraceStep {
+  id: string;
+  kind: TraceStepKind;
+  title: string;
+  detail: string;
+  status: "running" | "done" | "error";
+  /** 对应的真实工具/函数名，如 embed / vectorSearch / fullTextSearch / llm.chatStream */
+  tool?: string;
+  durationMs?: number;
+  meta?: Record<string, string | number | boolean>;
+}
+
+/** 带溯源与执行轨迹的问答结果 */
 export interface AnswerWithSources {
   answer: string;
   sources: SourceRef[];
   retrieved: RetrievedResult[];
   evaluation?: EvaluationResult;
+  trace?: TraceStep[];
 }
 
 /** 轻量评估：命中率 + 溯源校验 */

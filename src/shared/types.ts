@@ -17,4 +17,6 @@ export type {
   RetrievedResult,
   SourceRef,
   StoreStats,
+  TraceStep,
+  TraceStepKind,
 } from "../bun/rag/types";

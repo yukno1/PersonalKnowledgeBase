@@ -9,7 +9,8 @@
  *    其中 k 是常数（通常 60），遍历每个检索器。
  *  一个文档在两路都靠前 → 总分高；只在一路靠前 → 总分中等。
  */
-import type { AppConfig, RetrievedResult, SearchHit, VectorStore } from "../types";
+import type { AppConfig, RetrievedResult, SearchHit, TraceStep, VectorStore } from "../types";
+import type { TraceCallback } from "../trace";
 
 /** 余弦相似度：手写版本，供学习/测试对照（Orama 内部也做类似计算） */
 export function cosineSimilarity(a: number[], b: number[]): number {
@@ -34,15 +35,41 @@ function rankMap(hits: SearchHit[]): Map<string, number> {
 }
 
 export interface HybridRetriever {
-  /** 检索：embedding + 关键词 → 融合后的 top-k */
-  retrieve(query: string, queryEmbedding: number[]): Promise<RetrievedResult[]>;
+  /** 检索：embedding + 关键词 → 融合后的 top-k；onStep 用于上报真实工具调用轨迹 */
+  retrieve(
+    query: string,
+    queryEmbedding: number[],
+    onStep?: TraceCallback,
+  ): Promise<RetrievedResult[]>;
 }
 
 export function createHybridRetriever(store: VectorStore, config: AppConfig): HybridRetriever {
   const { candidateK, topK, rrfK, minScore } = config.retrieve;
 
   return {
-    async retrieve(query: string, queryEmbedding: number[]): Promise<RetrievedResult[]> {
+    async retrieve(query: string, queryEmbedding: number[], onStep?: TraceCallback): Promise<RetrievedResult[]> {
+      const emit = (step: TraceStep) => onStep?.(step);
+      const vectorStart = performance.now();
+      const textStart = performance.now();
+      emit({
+        id: "tool.vectorSearch",
+        kind: "tool",
+        tool: "vectorSearch",
+        title: "向量检索",
+        detail: `以查询向量召回 Top ${candidateK} 候选`,
+        status: "running",
+        meta: { candidateK, minScore },
+      });
+      emit({
+        id: "tool.fullTextSearch",
+        kind: "tool",
+        tool: "fullTextSearch",
+        title: "全文检索 (BM25)",
+        detail: `按关键词召回 Top ${candidateK} 候选`,
+        status: "running",
+        meta: { candidateK, queryLength: query.length },
+      });
+
       // 1) 两路并行召回（各自取候选集）
       const [vectorHits, textHits] = await Promise.all([
         store.vectorSearch(queryEmbedding, candidateK),
@@ -51,6 +78,36 @@ export function createHybridRetriever(store: VectorStore, config: AppConfig): Hy
 
       // 2) 归一化向量相似度到 [0,1] 并过滤低分（Orama 的向量 score 已是相似度）
       const filteredVector = vectorHits.filter((h) => h.score >= minScore);
+      emit({
+        id: "tool.vectorSearch",
+        kind: "tool",
+        tool: "vectorSearch",
+        title: "向量检索",
+        detail: `召回 ${vectorHits.length} 条，相似度 ≥ ${minScore} 过滤后 ${filteredVector.length} 条`,
+        status: "done",
+        durationMs: Math.max(0, Math.round(performance.now() - vectorStart)),
+        meta: { candidateK, minScore, hits: vectorHits.length, filtered: filteredVector.length },
+      });
+      emit({
+        id: "tool.fullTextSearch",
+        kind: "tool",
+        tool: "fullTextSearch",
+        title: "全文检索 (BM25)",
+        detail: `召回 ${textHits.length} 条候选`,
+        status: "done",
+        durationMs: Math.max(0, Math.round(performance.now() - textStart)),
+        meta: { candidateK, hits: textHits.length },
+      });
+
+      const fusionStart = performance.now();
+      emit({
+        id: "reasoning.rrf",
+        kind: "reasoning",
+        title: "RRF 融合排序",
+        detail: `按名次融合两路结果（k=${rrfK}），取 Top ${topK}`,
+        status: "running",
+        meta: { rrfK, topK },
+      });
 
       // 3) 建立名次映射
       const vRank = rankMap(filteredVector);
@@ -76,6 +133,16 @@ export function createHybridRetriever(store: VectorStore, config: AppConfig): Hy
       const ranked = [...scores.entries()]
         .sort((a, b) => b[1] - a[1])
         .slice(0, topK);
+
+      emit({
+        id: "reasoning.rrf",
+        kind: "reasoning",
+        title: "RRF 融合排序",
+        detail: `合并 ${hitById.size} 个候选，输出 Top ${ranked.length}`,
+        status: "done",
+        durationMs: Math.max(0, Math.round(performance.now() - fusionStart)),
+        meta: { rrfK, topK, candidates: hitById.size, output: ranked.length },
+      });
 
       console.log(`[hybrid] 向量候选=${filteredVector.length} 全文候选=${textHits.length} 融合后=${ranked.length}`);
 

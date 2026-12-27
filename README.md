@@ -16,11 +16,11 @@ bun run electron        # 已有 dist/ 时直接启动桌面窗口
 
 bun run demo            # 或：命令行走手写主线跑通全链路（embedding 沿用当前配置）
 bun run demo <url>      # 可选：抓取一个静态网页（服务端渲染）
-bun test                # 73 个单元测试（含 2 个有模型才跑的真实推理回归）
+bun test                # 105 个单元测试（含 2 个有模型才跑的真实推理回归）
 bun run typecheck       # TypeScript 类型检查
 ```
 
-Web UI 含五个页面：问答（带引用来源）、知识库（概览/文档切换，支持新建/切换/重命名/删除知识库）、抓取、评估面板、设置（切换 engine/provider/store）。知识库页、抓取页、问答页各自独立选择知识库，选择结果持久保存在浏览器 `localStorage`。
+Web UI 含五个页面：问答（现代聊天式界面：会话历史、流式回答、思维链与工具调用轨迹、引用溯源）、知识库（概览/文档切换，支持新建/切换/重命名/删除知识库）、抓取、评估面板、设置（切换 engine/provider/store）。知识库页、抓取页、问答页各自独立选择知识库，选择结果持久保存在浏览器 `localStorage`。
 
 前置条件：embedding 只支持 **本地 ONNX 模型**（`onnx`，默认）或 **API**（`cloud` / `ollama`），没有免模型的哈希向量入口。应用/UI 默认 `engine=llamaindex` + `onnx` 本地语义模型（需手动放模型，见下节）；生成默认 `extractive`（无需 key），存储默认 `orama`。配置全局共享于所有知识库。`demo` 固定用 `engine=handwritten` 演示手写主线，embedding 沿用当前配置，与 `server` 共享默认知识库目录 `data/kbs/默认知识库/`（索引与 Markdown 默认路径均由 `kb.ts` 的 `DEFAULT_KB_PATHS` 派生）。
 
@@ -149,7 +149,7 @@ data/models/Xenova/bge-small-zh-v1.5/
 
 ## 测试
 
-`src/bun/rag/__tests__/` 下 10 个测试文件：
+`src/bun/rag/__tests__/` 下 11 个测试文件：
 
 - `cosine.test.ts` — 手写余弦相似度数值正确性。
 - `docs.test.ts` — Markdown 文档目录读写、安全文件名与 `syncedHash` 同步标记。
@@ -161,8 +161,17 @@ data/models/Xenova/bge-small-zh-v1.5/
 - `onnx.test.ts` — **ONNX provider 契约**（mock 模型验证懒加载单例/CLS+normalize/维度条数校验/缺失报错）+ 1 个真实推理回归（检测到本地模型才跑，验证 512 维与 L2 归一化）。
 - `llamaindex.test.ts` — 三适配层映射、引擎分派与 `ENGINE` 校验 + 1 个真实集成回归（检测到本地模型才跑，验证稳定 chunk ID、RRF 双路排名与 grounded 评估）。
 - `kb.test.ts` — 知识库名称校验、目录创建/列表/重命名/删除、路径越界防护与两库存储隔离。
+- `trace.test.ts` — 执行轨迹 running/done/error 合并与混合检索工具事件。
 
-另有 `src/bun/kb-gate.test.ts`（服务端并发门控的共享/独占排序与故障注入自查）与 `src/mainview/components/docs/state.test.ts`（文档页交互状态机）。
+另有 `src/bun/kb-gate.test.ts`（服务端并发门控的共享/独占排序与故障注入自查）、`trace.test.ts`（执行轨迹收集与检索工具事件）、`src/mainview/components/docs/state.test.ts`（文档页交互状态机）与 `src/mainview/components/chat/state.test.ts`（聊天会话交互状态）。
+
+## 聊天式问答、流式输出与执行轨迹
+
+问答页采用常见 AI 聊天界面布局：左侧会话栏（新建/搜索/按时间分组/删除，记录保存在浏览器 `localStorage` 的 `dailyapp.chatSessions`），中间欢迎页 + 居中大输入框与快捷提问，对话中消息气泡右对齐、助手回答左对齐并固定底部输入框。
+
+- **流式接口**：`POST /api/ask/stream?kb=<名称>` 返回 SSE，事件依次为 `step`（执行轨迹）、`token`（答案增量）、`answer`（完整 `AnswerWithSources`），失败发 `error`。原 `POST /api/ask` 保留不变，同样附带 `trace` 字段。流式请求自行持有 `kb-gate` 共享租约直到 SSE 流结束，避免知识库重命名/删除打断在途回答。
+- **执行轨迹契约**：`src/bun/rag/types.ts` 的 `TraceStep` / `AnswerWithSources.trace`。两条引擎（`pipeline.ts` 与 `llamaindex/pipeline.ts`）和 `retrieve/hybrid.ts` 通过 `trace.ts` 的收集器上报真实步骤：问题向量化、`vectorSearch`、`fullTextSearch`、RRF 融合、上下文组装、LLM 生成、引用与 grounded 评估；同一步先发 `running` 再发 `done/error`，前端按 `id` 合并。
+- **思维链 vs 工具调用**：答案上方的「思考过程」面板提供「思维链」（完整 RAG 执行顺序）与「工具调用」（仅带 `tool` 的工具名、参数、命中数与耗时）两个视角。这里展示的是可验证的链路事实，**不伪造模型内部推理 token**；回答中的 `[编号]` 可点击定位到下方对应来源卡片。
 
 ## Web UI 与桌面壳（Electron）
 

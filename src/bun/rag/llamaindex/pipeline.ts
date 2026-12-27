@@ -12,7 +12,8 @@
  * 与 evaluate.ts 的 grounded 评估契约；LlamaIndex 的 QueryEngine 不参与输出。
  */
 import { Document as LiDocument, Settings, VectorStoreIndex } from "llamaindex";
-import type { AppConfig, ChatMessage, Document, PipelineDeps, StoreStats } from "../types";
+import type { AppConfig, ChatMessage, Document, PipelineDeps, StoreStats, TraceStep } from "../types";
+import { createTracer } from "../trace";
 import type { Pipeline } from "../pipeline";
 import { fetchHtml, makeDocumentStub } from "../ingest/fetcher";
 import { extractWithMarkdown } from "../ingest/extract";
@@ -83,23 +84,65 @@ export function createLlamaIndexPipeline(config: AppConfig, deps: PipelineDeps =
 
     ingestDocument,
 
-    async ask(question, onToken) {
+    async ask(question, onToken, onStep?: (step: TraceStep) => void) {
       console.log(`[llamaindex] 提问：${question}`);
-      const index = await ensureIndex();
-      const queryVector = await (index.embedModel ?? embedModel).getQueryEmbedding({ type: "text", text: question });
-      if (!queryVector) throw new Error("[llamaindex] 问题向量化失败：未返回向量");
+      const tracer = createTracer(onStep);
+      tracer.start(
+        "embedding",
+        "embedding",
+        "问题向量化 (LlamaIndex)",
+        `${embedModel.name} · ${embedModel.dimension} 维`,
+        "getQueryEmbedding",
+        { engine: "llamaindex", provider: embedModel.name, dimension: embedModel.dimension },
+      );
+      let queryVector: number[] | null | undefined;
+      try {
+        const index = await ensureIndex();
+        queryVector = await (index.embedModel ?? embedModel).getQueryEmbedding({ type: "text", text: question });
+      } catch (err) {
+        tracer.fail("embedding", err instanceof Error ? err.message : String(err));
+        throw err;
+      }
+      if (!queryVector) {
+        tracer.fail("embedding", "未返回查询向量");
+        throw new Error("[llamaindex] 问题向量化失败：未返回向量");
+      }
+      tracer.finish("embedding", `已生成 ${queryVector.length} 维查询向量`);
 
       // 手写 RRF 融合：保留 vectorRank / fulltextRank 与评估面板契约
-      const retrieved = await createHybridRetriever(store, config).retrieve(question, queryVector);
+      const retrieved = await createHybridRetriever(store, config).retrieve(question, queryVector, tracer.collect);
+
+      tracer.start("reasoning.prompt", "reasoning", "上下文组装", `整理 ${retrieved.length} 个片段与 [编号] 引用约束`, undefined, {
+        chunks: retrieved.length,
+      });
       const messages = buildMessages(question, retrieved) as ChatMessage[];
+      tracer.finish("reasoning.prompt", `已组装 ${messages.length} 条消息，注入 ${retrieved.length} 个片段`);
+
       const llm = createLLMProvider(config);
-      const answer = onToken
-        ? await llm.chatStream(messages, onToken)
-        : await llm.chat(messages);
+      const tool = onToken ? "llm.chatStream" : "llm.chat";
+      tracer.start("generation", "generation", "生成回答", `${llm.name}${onToken ? " · 流式" : ""}`, tool, {
+        provider: llm.name,
+        streaming: Boolean(onToken),
+      });
+      let answer: string;
+      try {
+        answer = onToken ? await llm.chatStream(messages, onToken) : await llm.chat(messages);
+      } catch (err) {
+        tracer.fail("generation", err instanceof Error ? err.message : String(err));
+        throw err;
+      }
+      tracer.finish("generation", `生成 ${answer.length} 字`);
+
+      tracer.start("evaluation", "evaluation", "引用与 grounded 评估", "校验答案中的 [编号] 与召回来源");
       const sources = buildContext(retrieved).sources;
       const evaluation = evaluateAnswer({ question, answer, retrieved });
+      tracer.finish(
+        "evaluation",
+        `grounded=${evaluation.grounded}，引用 [${evaluation.citedSources.join(", ") || "无"}]，topScore=${evaluation.topScore.toFixed(4)}`,
+        { grounded: evaluation.grounded, cited: evaluation.citedSources.length, topScore: evaluation.topScore },
+      );
       console.log(`[llamaindex] 回答完成：引用 ${evaluation.citedSources.join(",") || "无"}，grounded=${evaluation.grounded}`);
-      return { answer, sources, retrieved, evaluation };
+      return { answer, sources, retrieved, evaluation, trace: tracer.steps };
     },
 
     async stats(): Promise<StoreStats> {

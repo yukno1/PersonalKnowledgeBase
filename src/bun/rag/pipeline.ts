@@ -16,6 +16,7 @@ import type {
   StoreStats,
   ChatMessage,
   PipelineDeps,
+  TraceStep,
 } from "./types";
 import { fetchHtml, makeDocumentStub } from "./ingest/fetcher";
 import { extractWithMarkdown } from "./ingest/extract";
@@ -27,14 +28,19 @@ import { createHybridRetriever } from "./retrieve/hybrid";
 import { createLLMProvider } from "./generate/llm";
 import { buildMessages, buildContext } from "./generate/prompt";
 import { evaluateAnswer } from "./evaluate/evaluate";
+import { createTracer } from "./trace";
 
 export interface Pipeline {
   /** 抓取一个 URL，分块入库并落盘 Markdown，返回入库统计 */
   ingestUrl(url: string): Promise<{ document: Document; chunks: number; docFile?: string }>;
   /** 直接入库一个已提取的文档（便于本地文件/测试） */
   ingestDocument(doc: Document): Promise<{ document: Document; chunks: number }>;
-  /** 问答：返回带来源与评估的答案 */
-  ask(question: string, onToken?: (token: string) => void): Promise<AnswerWithSources>;
+  /** 问答：返回带来源、评估与执行轨迹的答案 */
+  ask(
+    question: string,
+    onToken?: (token: string) => void,
+    onStep?: (step: TraceStep) => void,
+  ): Promise<AnswerWithSources>;
   /** 知识库统计 */
   stats(): Promise<StoreStats>;
   /** 列出片段 */
@@ -95,27 +101,67 @@ export function createPipeline(config: AppConfig, deps: PipelineDeps = {}): Pipe
       return ingestChunks(doc);
     },
 
-    async ask(question, onToken) {
+    async ask(question, onToken, onStep) {
       console.log(`[pipeline] 提问：${question}`);
+      const tracer = createTracer(onStep);
       // 1) 问题向量化（与入库用同一个 embedder，保证同一向量空间）
-      const [queryVector] = await embedder.embed([question]);
-      if (!queryVector) throw new Error("[pipeline] 问题向量化失败：未返回向量");
-      // 2) 混合检索 + RRF 融合
-      const retrieved = await retriever.retrieve(question, queryVector);
-      // 3) 组装 prompt
-      const messages = buildMessages(question, retrieved) as ChatMessage[];
-      // 4) 生成（流式或非流式）
-      let answer: string;
-      if (onToken) {
-        answer = await llm.chatStream(messages, onToken);
-      } else {
-        answer = await llm.chat(messages);
+      tracer.start(
+        "embedding",
+        "embedding",
+        "问题向量化",
+        `${embedder.name} · ${embedder.dimension} 维`,
+        "embed",
+        { provider: embedder.name, dimension: embedder.dimension },
+      );
+      let queryVector: number[] | undefined;
+      try {
+        [queryVector] = await embedder.embed([question]);
+      } catch (err) {
+        tracer.fail("embedding", err instanceof Error ? err.message : String(err));
+        throw err;
       }
+      if (!queryVector) {
+        tracer.fail("embedding", "未返回查询向量");
+        throw new Error("[pipeline] 问题向量化失败：未返回向量");
+      }
+      tracer.finish("embedding", `已生成 ${queryVector.length} 维查询向量`);
+
+      // 2) 混合检索 + RRF 融合（两路工具调用与融合细节由 hybrid.ts 上报）
+      const retrieved = await retriever.retrieve(question, queryVector, tracer.collect);
+
+      // 3) 组装 prompt
+      tracer.start("reasoning.prompt", "reasoning", "上下文组装", `整理 ${retrieved.length} 个片段与 [编号] 引用约束`, undefined, {
+        chunks: retrieved.length,
+      });
+      const messages = buildMessages(question, retrieved) as ChatMessage[];
+      tracer.finish("reasoning.prompt", `已组装 ${messages.length} 条消息，注入 ${retrieved.length} 个片段`);
+
+      // 4) 生成（流式或非流式）
+      const tool = onToken ? "llm.chatStream" : "llm.chat";
+      tracer.start("generation", "generation", "生成回答", `${llm.name}${onToken ? " · 流式" : ""}`, tool, {
+        provider: llm.name,
+        streaming: Boolean(onToken),
+      });
+      let answer: string;
+      try {
+        answer = onToken ? await llm.chatStream(messages, onToken) : await llm.chat(messages);
+      } catch (err) {
+        tracer.fail("generation", err instanceof Error ? err.message : String(err));
+        throw err;
+      }
+      tracer.finish("generation", `生成 ${answer.length} 字`);
+
       // 5) 评估
+      tracer.start("evaluation", "evaluation", "引用与 grounded 评估", "校验答案中的 [编号] 与召回来源");
       const sources = buildContext(retrieved).sources;
       const evaluation = evaluateAnswer({ question, answer, retrieved });
+      tracer.finish(
+        "evaluation",
+        `grounded=${evaluation.grounded}，引用 [${evaluation.citedSources.join(", ") || "无"}]，topScore=${evaluation.topScore.toFixed(4)}`,
+        { grounded: evaluation.grounded, cited: evaluation.citedSources.length, topScore: evaluation.topScore },
+      );
       console.log(`[pipeline] 回答完成：引用 ${evaluation.citedSources.join(",") || "无"}，grounded=${evaluation.grounded}`);
-      return { answer, sources, retrieved, evaluation };
+      return { answer, sources, retrieved, evaluation, trace: tracer.steps };
     },
 
     async stats() {

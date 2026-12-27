@@ -11,6 +11,7 @@
  * 安全：只绑定回环地址、不开通配符 CORS、API key 永不出现在响应里。
  */
 import { createKbGate } from "./kb-gate";
+import type { GateLease } from "./kb-gate";
 import { loadConfig, saveConfig, readConfigFile } from "./rag/config";
 import { createDocsStore, DocsError } from "./rag/docs";
 import { createEnginePipeline } from "./rag/engine";
@@ -184,6 +185,63 @@ async function runApi(req: Request, path: string, url: URL): Promise<Response> {
   }
 }
 
+/**
+ * POST /api/ask/stream —— SSE 流式问答：实时推送执行轨迹(step)、答案增量(token)与最终结果(answer)。
+ * 租约须持有到流真正结束（而非 Response 返回时），否则删除/重命名知识库可打断在途流式问答。
+ */
+async function handleAskStream(req: Request, url: URL, lease: GateLease): Promise<Response> {
+  const { question } = (await req.json()) as { question: string };
+  if (!question) throw new Error("缺少 question");
+  const { ctx } = resolveKb(url);
+  const encoder = new TextEncoder();
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    lease.release();
+  };
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: string, data: unknown) => {
+        try {
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        } catch {
+          // 客户端已断开，pipeline 继续执行但不重复抛错
+        }
+      };
+      try {
+        const result = await ctx.pipeline.ask(
+          question,
+          (token) => send("token", { token }),
+          (step) => send("step", step),
+        );
+        send("answer", result);
+      } catch (err) {
+        console.error("[server] 流式问答错误：", err);
+        send("error", { error: err instanceof Error ? err.message : String(err) });
+      } finally {
+        release();
+        try {
+          controller.close();
+        } catch {
+          // 已关闭
+        }
+      }
+    },
+    cancel() {
+      release();
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
 const server = Bun.serve({
   port: PORT,
   hostname: HOST,
@@ -196,6 +254,20 @@ const server = Bun.serve({
         return await serveStatic(path);
       } catch (err) {
         return error(err);
+      }
+    }
+    // 流式问答自己管理租约生命周期：必须等到 SSE 流结束才释放
+    if (path === "/api/ask/stream" && req.method === "POST") {
+      const lease = await gate.acquire();
+      try {
+        const res = await handleAskStream(req, url, lease);
+        console.log(`[server] ${req.method} ${path} → ${res.status} (${Math.round(performance.now() - started)}ms)`);
+        return res;
+      } catch (err) {
+        lease.release();
+        const res = err instanceof Error && err.message === "缺少 question" ? json({ error: err.message }, 400) : apiError(err);
+        console.log(`[server] ${req.method} ${path} → ${res.status} (${Math.round(performance.now() - started)}ms)`);
+        return res;
       }
     }
     try {

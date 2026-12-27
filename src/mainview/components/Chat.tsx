@@ -1,160 +1,326 @@
-import { Send } from "lucide-react";
-import { useState } from "react";
-import { Alert, AlertDescription } from "@/mainview/components/ui/alert";
-import { Badge } from "@/mainview/components/ui/badge";
-import { Button } from "@/mainview/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/mainview/components/ui/card";
-import { Input } from "@/mainview/components/ui/input";
-import type { AnswerWithSources, KnowledgeBaseInfo } from "../../shared/types";
+  ChartNoAxesCombined,
+  Database,
+  Quote,
+  Search,
+  Sparkles,
+} from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Alert, AlertDescription } from "@/mainview/components/ui/alert";
+import { Button } from "@/mainview/components/ui/button";
+import type {
+  AnswerWithSources,
+  AppConfig,
+  KnowledgeBaseInfo,
+} from "../../shared/types";
 import { api } from "../api";
-import KbSelect from "./kb/KbSelect";
+import ChatComposer from "./chat/ChatComposer";
+import ChatMessageView from "./chat/ChatMessageView";
+import ChatSidebar from "./chat/ChatSidebar";
+import {
+  createSession,
+  loadSessions,
+  makeId,
+  makeTitle,
+  patchMessage,
+  saveSessions,
+  upsertStep,
+} from "./chat/state";
+import { QUICK_ACTIONS, type ChatMessageItem, type ChatSession } from "./chat/types";
 
-const SUGGESTIONS = [
-  "RAG 相比只用一个大模型有什么优势？",
-  "向量检索和关键词检索各有什么特点？",
-];
+const ACTION_ICONS = {
+  sparkles: Sparkles,
+  search: Search,
+  quote: Quote,
+  chart: ChartNoAxesCombined,
+};
 
+/** 现代聊天式问答页：会话历史、流式回答、真实思维链与工具调用轨迹、引用溯源 */
 export default function Chat({
   kbs,
   kb,
   onKbChange,
   onEval,
+  onOpenSettings,
+  onShowEval,
 }: {
   kbs: KnowledgeBaseInfo[];
   kb: string;
   onKbChange: (name: string) => void;
   onEval: (e: AnswerWithSources, kb: string) => void;
+  onOpenSettings: () => void;
+  onShowEval: () => void;
 }) {
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [sessions, setSessions] = useState<ChatSession[]>(loadSessions);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
   const [question, setQuestion] = useState("");
-  const [result, setResult] = useState<AnswerWithSources | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
 
-  async function handleAsk(q?: string) {
-    const text = (q ?? question).trim();
-    if (!text || !kb) return;
-    setBusy(true);
+  const active = sessions.find((s) => s.id === activeId) ?? null;
+  const messages = active?.messages ?? [];
+
+  useEffect(() => {
+    api.config().then(setConfig).catch(() => setConfig(null));
+  }, []);
+
+  useEffect(() => saveSessions(sessions), [sessions]);
+
+  // 流式输出时跟随底部；用户主动向上翻阅历史时暂停跟随
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el && (stickRef.current || busy)) el.scrollTop = el.scrollHeight;
+  }, [messages, busy]);
+
+  const handleSend = useCallback(
+    async (preset?: string) => {
+      const text = (preset ?? question).trim();
+      if (!text || !kb || busy) return;
+      setQuestion("");
+      setError(null);
+      stickRef.current = true;
+      const sid = activeId ?? makeId();
+      const assistantId = makeId();
+      const userMsg: ChatMessageItem = {
+        id: makeId(),
+        role: "user",
+        content: text,
+        createdAt: Date.now(),
+      };
+      const assistantMsg: ChatMessageItem = {
+        id: assistantId,
+        role: "assistant",
+        content: "",
+        createdAt: Date.now(),
+        status: "streaming",
+        trace: [],
+        sources: [],
+        retrieved: [],
+      };
+      setSessions((prev) => {
+        const found = prev.find((s) => s.id === sid);
+        if (found) {
+          return prev.map((s) =>
+            s.id === sid
+              ? {
+                  ...s,
+                  title: s.title === "新对话" ? makeTitle(text) : s.title,
+                  updatedAt: Date.now(),
+                  messages: [...s.messages, userMsg, assistantMsg],
+                }
+              : s,
+          );
+        }
+        const session = createSession(kb);
+        return [
+          {
+            ...session,
+            id: sid,
+            title: makeTitle(text),
+            messages: [userMsg, assistantMsg],
+          },
+          ...prev,
+        ];
+      });
+      setActiveId(sid);
+      setBusy(true);
+
+      const updateAssistant = (patch: (m: ChatMessageItem) => Partial<ChatMessageItem>) => {
+        setSessions((prev) =>
+          prev.map((s) =>
+            s.id !== sid
+              ? s
+              : {
+                  ...s,
+                  updatedAt: Date.now(),
+                  messages: s.messages.map((m) =>
+                    m.id === assistantId ? { ...m, ...patch(m) } : m,
+                  ),
+                },
+          ),
+        );
+      };
+
+      try {
+        const result = await api.askStream(text, kb, {
+          onStep: (step) =>
+            updateAssistant((m) => ({ trace: upsertStep(m.trace ?? [], step) })),
+          onToken: (token) =>
+            updateAssistant((m) => ({ content: m.content + token })),
+        });
+        updateAssistant(() => ({
+          content: result.answer,
+          trace: result.trace ?? [],
+          sources: result.sources,
+          retrieved: result.retrieved,
+          evaluation: result.evaluation,
+          status: "done",
+          error: undefined,
+        }));
+        onEval(result, kb);
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        updateAssistant(() => ({ status: "error", error: message }));
+        setError(message);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [activeId, busy, kb, onEval, question],
+  );
+
+  function handleNew() {
+    setActiveId(null);
+    setQuestion("");
     setError(null);
-    setResult(null);
-    try {
-      const res = await api.ask(text, kb);
-      setResult(res);
-      onEval(res, kb);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
   }
 
+  function handleKbChange(name: string) {
+    onKbChange(name);
+    // 切换知识库后另起新话题，避免旧会话的来源与当前库不一致
+    if (active && active.messages.length > 0) setActiveId(null);
+  }
+
+  function handleDelete(id: string) {
+    setSessions((prev) => prev.filter((s) => s.id !== id));
+    if (activeId === id) setActiveId(null);
+  }
+
+  const composer = (
+    <ChatComposer
+      value={question}
+      onChange={setQuestion}
+      onSend={() => void handleSend()}
+      busy={busy}
+      kb={kb}
+      kbs={kbs}
+      onKbChange={handleKbChange}
+      config={config}
+      onOpenSettings={onOpenSettings}
+      variant={messages.length > 0 ? "docked" : "hero"}
+    />
+  );
+
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>知识问答</CardTitle>
-          <CardDescription>
-            基于知识库检索相关内容，再交给大模型生成带来源的答案
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="mb-4 flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">检索知识库</span>
-            <KbSelect kbs={kbs} value={kb} onChange={onKbChange} />
-          </div>
-          <div className="flex gap-2">
-            <Input
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void handleAsk()}
-              placeholder={kb ? "输入你的问题…" : "请先在「知识库」页新建知识库"}
-              disabled={!kb}
-              className="flex-1"
-            />
-            <Button
-              onClick={() => void handleAsk()}
-              disabled={!kb || busy || !question.trim()}
-            >
-              <Send />
-              {busy ? "思考中…" : "提问"}
-            </Button>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {SUGGESTIONS.map((s) => (
-              <Button
-                key={s}
-                variant="secondary"
-                size="sm"
-                disabled={!kb}
-                onClick={() => {
-                  setQuestion(s);
-                  void handleAsk(s);
-                }}
-                className="rounded-full text-xs font-normal"
-              >
-                {s}
-              </Button>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+    <div className="h-full min-h-0 flex bg-background">
+      <ChatSidebar
+        sessions={sessions}
+        activeId={activeId ?? ""}
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed((v) => !v)}
+        onNew={handleNew}
+        onSelect={setActiveId}
+        onDelete={handleDelete}
+      />
 
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {messages.length === 0 ? (
+          <div className="flex-1 min-h-0 overflow-auto flex flex-col items-center justify-center px-6 py-10">
+            <div className="w-full max-w-[680px] flex flex-col items-center">
+              <span className="mb-3 rounded-full bg-emerald-100 px-3 py-0.5 text-[11px] font-medium text-emerald-700">
+                RAG 学习工作台
+              </span>
+              <div className="text-[44px] font-black tracking-tight leading-none text-foreground select-none">
+                rag<span className="text-primary">copilot</span>
+              </div>
+              <div className="mt-2 mb-9 text-[11px] tracking-[0.28em] uppercase text-muted-foreground">
+                knowledge base assistant
+              </div>
 
-      {result && (
-        <Card>
-          <CardHeader>
-            <CardTitle>回答</CardTitle>
-            <CardDescription>
-              共召回 {result.retrieved.length} 个片段 · grounded=
-              {result.evaluation?.grounded ?? "—"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="whitespace-pre-wrap text-sm leading-relaxed rounded-lg bg-muted p-4">
-              {result.answer}
-            </div>
-            <div className="mt-5">
-              <h3 className="text-sm font-semibold mb-2">引用来源</h3>
-              <ul className="space-y-2">
-                {result.sources.map((s) => (
-                  <li
-                    key={s.chunkId}
-                    className="border border-border rounded-lg p-3 text-sm"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Badge variant="secondary" className="font-bold">
-                        [{s.index}]
-                      </Badge>
-                      <span className="font-medium">{s.title}</span>
-                    </div>
-                    <p className="text-muted-foreground text-xs mt-2 line-clamp-2">
-                      {s.text}
-                    </p>
-                    <a
-                      href={s.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-primary hover:underline mt-1 inline-block"
+              {error && (
+                <Alert variant="destructive" className="mb-4 w-full">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
+              {composer}
+
+              <div className="mt-8 grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-[540px]">
+                {QUICK_ACTIONS.map((action) => {
+                  const Icon = ACTION_ICONS[action.icon];
+                  return (
+                    <button
+                      key={action.label}
+                      type="button"
+                      disabled={!kb || busy}
+                      onClick={() => void handleSend(action.prompt)}
+                      className="flex flex-col items-center gap-2 group disabled:opacity-50"
                     >
-                      {s.url}
-                    </a>
-                  </li>
-                ))}
-              </ul>
+                      <span className="size-11 rounded-full bg-muted flex items-center justify-center text-foreground/80 transition-colors group-hover:bg-primary/10 group-hover:text-primary">
+                        <Icon className="size-4.5" />
+                      </span>
+                      <span className="text-[11px] text-muted-foreground group-hover:text-foreground">
+                        {action.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-6 text-[11px] text-muted-foreground/80 text-center">
+                回答基于当前知识库检索，展示完整的 RAG 执行轨迹与引用来源
+              </p>
             </div>
-          </CardContent>
-        </Card>
-      )}
+          </div>
+        ) : (
+          <>
+            <header className="h-12 shrink-0 px-5 border-b border-border flex items-center gap-2">
+              <h1 className="text-sm font-semibold truncate max-w-[45%]">
+                {active?.title ?? "新对话"}
+              </h1>
+              <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground max-w-[180px]">
+                <Database className="size-3 shrink-0" />
+                <span className="truncate">{active?.kb || kb}</span>
+              </span>
+              <div className="ml-auto flex items-center gap-1.5">
+                <Button variant="ghost" size="sm" onClick={onShowEval} className="h-7 gap-1.5 text-xs">
+                  <ChartNoAxesCombined className="size-3.5" />
+                  查看评估
+                </Button>
+              </div>
+            </header>
+
+            <div
+              ref={scrollRef}
+              onScroll={() => {
+                const el = scrollRef.current;
+                if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+              }}
+              className="flex-1 min-h-0 overflow-y-auto"
+            >
+              <div className="max-w-[780px] mx-auto px-6 py-6 space-y-7">
+                {messages.map((m, i) => (
+                  <ChatMessageView
+                    key={m.id}
+                    message={m}
+                    onRetry={
+                      m.role === "assistant" && m.status === "error" && i > 0 && messages[i - 1]?.role === "user"
+                        ? () => void handleSend(messages[i - 1]!.content)
+                        : undefined
+                    }
+                  />
+                ))}
+                {error && messages.at(-1)?.status !== "error" && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{error}</AlertDescription>
+                  </Alert>
+                )}
+              </div>
+            </div>
+
+            <div className="shrink-0 px-6 pt-2 pb-4">
+              <div className="max-w-[780px] mx-auto space-y-2">
+                {composer}
+                <p className="text-center text-[10px] text-muted-foreground/80">
+                  Enter 发送 · Shift+Enter 换行 · 所有检索与生成步骤均可在回答中展开查看
+                </p>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

@@ -217,7 +217,18 @@ export default function App() {
 
           {/* 右侧：主内容 + 知识库页统一底部状态栏；左上角倒角露出深色抬头/侧栏底色 */}
           <div className="flex-1 min-w-0 flex flex-col rounded-tl-xl overflow-hidden bg-background">
-            {tab === "kb" ? (
+            {tab === "chat" ? (
+              <main className="flex-1 min-h-0 overflow-hidden bg-background">
+                <Chat
+                  kbs={kbs}
+                  kb={selection.chat}
+                  onKbChange={(name) => setPageKb("chat", name)}
+                  onEval={(e) => setLastEval({ ...e, kb: selection.chat })}
+                  onOpenSettings={() => setTab("settings")}
+                  onShowEval={() => setTab("eval")}
+                />
+              </main>
+            ) : tab === "kb" ? (
               <main className="flex-1 min-h-0 overflow-hidden bg-background">
                 <KnowledgeBase
                   key={selection.kb}
@@ -243,15 +254,6 @@ export default function App() {
                       kb={selection.ingest}
                       onKbChange={(name) => setPageKb("ingest", name)}
                       onIngested={refresh}
-                    />
-                  )}
-                  {tab === "chat" && (
-                    <Chat
-                      key={selection.chat}
-                      kbs={kbs}
-                      kb={selection.chat}
-                      onKbChange={(name) => setPageKb("chat", name)}
-                      onEval={(e) => setLastEval({ ...e, kb: selection.chat })}
                     />
                   )}
                   {tab === "eval" && <EvalPanel lastEval={lastEval} />}
