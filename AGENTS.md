@@ -28,10 +28,10 @@ bun run typecheck      # tsc --noEmit
 ## 代码结构与职责
 
 - `src/bun/server.ts`：`Bun.serve` HTTP API + `dist/` 静态托管（SPA fallback）。UI 与桌面端共用同一套 API，前后端通信全部收拢在 `src/mainview/api.ts`（同源相对路径 `fetch`），组件内不直接拼后端 URL。
-- `src/bun/rag/`：RAG 核心。`config.ts`（全局默认值 + `data/config.json` + env 覆盖）、`paths.ts`（`projectPath()` 基于 `PROJECT_ROOT`，不依赖 cwd）、`kb.ts`（知识库目录发现与命名/路径安全）、`docs.ts`（Markdown 文档存储）、`engine.ts`（引擎分派）、`pipeline.ts` / `llamaindex/pipeline.ts`、`types.ts`（契约中心）。
+- `src/bun/rag/`：RAG 核心。`config.ts`（全局默认值 + `data/config.json` + env 覆盖）、`paths.ts`（`projectPath()` 基于 `PROJECT_ROOT`，不依赖 cwd）、`kb.ts`（知识库目录发现与命名/路径安全）、`docs.ts`（Markdown 文档存储）、`catalog.ts`（`bun:sqlite` 元数据目录缓存，读路径不扫描目录/md 头/Orama chunks；磁盘与 `kb.orama` 仍是事实来源，写路径必须同步写穿）、`engine.ts`（引擎分派）、`pipeline.ts` / `llamaindex/pipeline.ts`、`types.ts`（契约中心）。
 - `src/mainview/`：React UI。五个页面由 `App.tsx` 切换：问答、知识库（内含概览/文档切换与新建/重命名/删除知识库）、抓取、评估、设置。抓取/问答/知识库页各自独立选择知识库并持久化到 `localStorage`。`components/ui/` 为 shadcn/ui 生成组件，业务组件在 `components/`、`components/kb/` 与 `components/docs/`；`components/docs/state.ts` 以 reducer 收拢交互状态。
 - `src/shared/types.ts`：前后端共享协议；新增 API 字段时同步修改服务端、此文件与 `api.ts`。
-- `data/`：本地数据，全部 gitignore（`kbs/`、`config.json`、`models/`）。`data/kbs/<知识库名称>/` 下为 `kb.orama` 与 `docs/{笔记,资料}/*.md`；`data/config.example.json` 是全局配置模板。
+- `data/`：本地数据，全部 gitignore（`kbs/`、`config.json`、`models/`）。`data/kbs/app.sqlite` 是元数据目录缓存；`data/kbs/<知识库名称>/` 下为 `kb.orama` 与 `docs/{笔记,资料}/*.md`；`data/config.example.json` 是全局配置模板。
 
 ## 编码约定
 

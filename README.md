@@ -16,7 +16,7 @@ bun run electron        # 已有 dist/ 时直接启动桌面窗口
 
 bun run demo            # 或：命令行走手写主线跑通全链路（embedding 沿用当前配置）
 bun run demo <url>      # 可选：抓取一个静态网页（服务端渲染）
-bun test                # 105 个单元测试（含 2 个有模型才跑的真实推理回归）
+bun test                # 109 个单元测试（含 2 个有模型才跑的真实推理回归）
 bun run typecheck       # TypeScript 类型检查
 ```
 
@@ -85,6 +85,14 @@ data/kbs/<知识库名称>/
 - **管理**：知识库页提供新建、切换、重命名（移动文件夹并同步更新各页面记住的选中项）、删除（二次确认，连该库文件夹整体删除）。
 - **页面选择**：知识库页（概览与文档共用）、抓取页、问答页各自独立选库；评估页标注最近一次问答所属的知识库。
 
+### SQLite 元数据目录缓存（`data/kbs/app.sqlite`）
+
+浏览器刷新或 API 读取不再重复扫描目录、逐个解析 Markdown 文件头、全量遍历 Orama chunks：`src/bun/rag/catalog.ts` 用 `bun:sqlite` 把知识库注册表、文档元数据（含 `syncedHash` 与正文 FNV-1a `contentHash`）、已入库文档 ID 与索引统计缓存到 `data/kbs/app.sqlite`。`synced` 状态由 SQL 根据缓存哈希与 `indexed_docs` 实时计算。
+
+- **事实来源仍是磁盘**：`data/kbs/<名称>/` 目录、`docs/{笔记,资料}/*.md` 与 `kb.orama` 不变；SQLite 只是缓存，不另存文档正文（读取详情时只读对应的单个 md）。
+- **一致性**：服务端启动时 `catalog.sync()` 与磁盘对账一次；应用内所有知识库/文档/索引写入同步写穿 SQLite；每次请求前 `catalog.checkStale()` 只做少量目录 `stat`，发现外部改动才增量重扫受影响的知识库，并标记索引缓存待刷新。
+- **与向量库的区别**：这里的 SQLite 是应用元数据目录缓存，与 `config.store` 的 `VectorStore` 实现（Orama / 未来手写的 `sqlite-store.ts`）正交，互不影响。
+
 ## ONNX 本地语义嵌入（默认 provider）
 
 应用默认用 `@huggingface/transformers` 在 Bun 进程内跑 **bge-small-zh-v1.5**（中文语义向量，512 维，q8 量化约 24MB）。核心实现见 `src/bun/rag/embed/onnx.ts`。
@@ -149,8 +157,9 @@ data/models/Xenova/bge-small-zh-v1.5/
 
 ## 测试
 
-`src/bun/rag/__tests__/` 下 11 个测试文件：
+`src/bun/rag/__tests__/` 下 12 个测试文件：
 
+- `catalog.test.ts` — SQLite 元数据目录缓存：启动对账、重开免 sync、写穿与外部 mtime 增量检测。
 - `cosine.test.ts` — 手写余弦相似度数值正确性。
 - `docs.test.ts` — Markdown 文档目录读写、安全文件名与 `syncedHash` 同步标记。
 - `chunker.test.ts` — 三种分块策略边界。
@@ -208,6 +217,7 @@ src/electron/main.cjs          # Electron 主进程（spawn Bun 后端 + 原生�
 src/bun/server.ts              # HTTP API + 静态托管（Web UI 与桌面共用后端）
 src/bun/rag/engine.ts          # engine 分派：llamaindex / handwritten
 src/bun/rag/kb.ts              # 多知识库目录发现、名称校验与生命周期
+src/bun/rag/catalog.ts         # SQLite 元数据目录缓存（data/kbs/app.sqlite）
 src/bun/rag/llamaindex/        # embedding / node-parser / vector-store 适配层 + pipeline
 src/mainview/
 ├── api.ts                     # 前后端通信（同源相对路径 fetch）

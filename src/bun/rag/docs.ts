@@ -8,7 +8,16 @@
  * - syncedHash 是正文的 FNV-1a 哈希：与当前正文一致且索引中存在该文档时，界面显示「已同步」。
  */
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { DEFAULT_KB_PATHS } from "./kb";
 import type { DocDetail, DocFolder, DocMeta, Document } from "./types";
@@ -79,7 +88,9 @@ function safeTitle(title: string): string {
   );
 }
 
-function splitDocName(name: string): { folder: DocFolder | null; file: string } | null {
+function splitDocName(
+  name: string,
+): { folder: DocFolder | null; file: string } | null {
   if (!name) return null;
   const parts = name.split("/");
   const file = parts.at(-1);
@@ -102,12 +113,16 @@ function splitDocName(name: string): { folder: DocFolder | null; file: string } 
   return null;
 }
 
-function folderOf(name: string, url: string): DocFolder {
+export function docFolderOf(name: string, url: string): DocFolder {
   return splitDocName(name)?.folder ?? (url ? "资料" : "笔记");
 }
 
 /** `<安全标题>.md`，冲突时在扩展名前依次追加 1、2、3… */
-function makeFileName(folder: DocFolder, title: string, used: ReadonlySet<string>): string {
+function makeFileName(
+  folder: DocFolder,
+  title: string,
+  used: ReadonlySet<string>,
+): string {
   const base = safeTitle(title);
   // Windows 文件系统大小写不敏感，冲突判断统一转小写
   const taken = new Set([...used].map((name) => name.toLowerCase()));
@@ -124,13 +139,16 @@ function escapeValue(value: string): string {
   return value.replace(/[\r\n]+/g, " ").trim();
 }
 
-function serializeDoc(meta: {
-  id: string;
-  title: string;
-  url: string;
-  fetchedAt: string;
-  syncedHash?: string;
-}, content: string): string {
+function serializeDoc(
+  meta: {
+    id: string;
+    title: string;
+    url: string;
+    fetchedAt: string;
+    syncedHash?: string;
+  },
+  content: string,
+): string {
   const lines = [
     "---",
     `id: ${escapeValue(meta.id)}`,
@@ -138,17 +156,18 @@ function serializeDoc(meta: {
     `url: ${escapeValue(meta.url)}`,
     `fetchedAt: ${escapeValue(meta.fetchedAt)}`,
   ];
-  if (meta.syncedHash) lines.push(`syncedHash: ${escapeValue(meta.syncedHash)}`);
+  if (meta.syncedHash)
+    lines.push(`syncedHash: ${escapeValue(meta.syncedHash)}`);
   lines.push("---", "", content.trimEnd(), "");
   return lines.join("\n");
 }
 
-interface ParsedDoc {
+export interface ParsedDoc {
   fm: Record<string, string>;
   body: string;
 }
 
-function parseDoc(raw: string): ParsedDoc {
+export function parseDoc(raw: string): ParsedDoc {
   const normalized = raw.replace(/\r\n/g, "\n");
   const fm: Record<string, string> = {};
   const match = /^---\n([\s\S]*?)\n---\r?\n?/.exec(normalized);
@@ -161,9 +180,10 @@ function parseDoc(raw: string): ParsedDoc {
   return { fm, body: normalized.slice(match[0].length).replace(/^\n/, "") };
 }
 
-function resolveSafe(dir: string, name: string): string {
+export function resolveSafe(dir: string, name: string): string {
   const split = splitDocName(name);
-  if (!split) throw new DocsError("INVALID_DOC_NAME", `[docs] 非法文件名：${name}`);
+  if (!split)
+    throw new DocsError("INVALID_DOC_NAME", `[docs] 非法文件名：${name}`);
   const base = path.resolve(split.folder ? path.join(dir, split.folder) : dir);
   const full = path.resolve(base, split.file);
   if (!full.startsWith(base + path.sep)) {
@@ -187,6 +207,29 @@ function writeAtomic(file: string, text: string): void {
   }
 }
 
+/** 列出根目录旧文件与两个子目录中的 .md（各层非递归） */
+export function listDocFiles(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const names: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith(".md")) {
+      names.push(entry.name);
+    } else if (
+      entry.isDirectory() &&
+      (DOC_FOLDERS as readonly string[]).includes(entry.name)
+    ) {
+      for (const sub of readdirSync(path.join(dir, entry.name), {
+        withFileTypes: true,
+      })) {
+        if (sub.isFile() && sub.name.endsWith(".md")) {
+          names.push(`${entry.name}/${sub.name}`);
+        }
+      }
+    }
+  }
+  return names.sort();
+}
+
 /** 创建 docs 存储；dir 省略时固定解析为默认知识库目录 */
 export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
   const dir = options.dir ?? DEFAULT_KB_PATHS.docsDir;
@@ -198,37 +241,24 @@ export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
     }
   }
 
-  /** 列出根目录旧文件与两个子目录中的 .md（各层非递归） */
-  function listFiles(): string[] {
-    if (!existsSync(dir)) return [];
-    const names: string[] = [];
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.endsWith(".md")) {
-        names.push(entry.name);
-      } else if (entry.isDirectory() && (DOC_FOLDERS as readonly string[]).includes(entry.name)) {
-        for (const sub of readdirSync(path.join(dir, entry.name), { withFileTypes: true })) {
-          if (sub.isFile() && sub.name.endsWith(".md")) {
-            names.push(`${entry.name}/${sub.name}`);
-          }
-        }
-      }
-    }
-    return names.sort();
-  }
-
   function toMeta(name: string, indexedIds?: ReadonlySet<string>): DocMeta {
     const file = resolveSafe(dir, name);
-    if (!existsSync(file)) throw new DocsError("DOC_NOT_FOUND", `[docs] 文件不存在：${name}`);
+    if (!existsSync(file))
+      throw new DocsError("DOC_NOT_FOUND", `[docs] 文件不存在：${name}`);
     const stat = statSync(file);
     const { fm, body } = parseDoc(readFileSync(file, "utf8"));
     const syncedHash = fm.syncedHash ?? "";
     const basename = name.split("/").at(-1) ?? "";
-    const id = fm.id || (/^[0-9a-f]{8}-/.test(basename) ? basename.slice(0, 8) : "");
+    const id =
+      fm.id || (/^[0-9a-f]{8}-/.test(basename) ? basename.slice(0, 8) : "");
     const url = fm.url ?? "";
-    const synced = Boolean(syncedHash) && syncedHash === contentHash(body) && (!indexedIds || indexedIds.has(id));
+    const synced =
+      Boolean(syncedHash) &&
+      syncedHash === contentHash(body) &&
+      (!indexedIds || indexedIds.has(id));
     return {
       name,
-      folder: folderOf(name, url),
+      folder: docFolderOf(name, url),
       id,
       title: fm.title || basename.replace(/\.md$/, ""),
       url,
@@ -242,17 +272,25 @@ export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
   /** 按 front matter 的 id 查找文件；传入 folder 时只查该子目录 */
   function findFileForId(id: string, folder?: DocFolder): string | undefined {
     if (!id) return undefined;
-    return listFiles()
+    return listDocFiles(dir)
       .filter((name) => !folder || name.startsWith(`${folder}/`))
-      .find((name) => parseDoc(readFileSync(resolveSafe(dir, name), "utf8")).fm.id === id);
+      .find(
+        (name) =>
+          parseDoc(readFileSync(resolveSafe(dir, name), "utf8")).fm.id === id,
+      );
   }
 
-  async function listDocs(indexedIds?: ReadonlySet<string>): Promise<DocMeta[]> {
+  async function listDocs(
+    indexedIds?: ReadonlySet<string>,
+  ): Promise<DocMeta[]> {
     ensureDir();
-    return listFiles().map((name) => toMeta(name, indexedIds));
+    return listDocFiles(dir).map((name) => toMeta(name, indexedIds));
   }
 
-  async function readDoc(name: string, indexedIds?: ReadonlySet<string>): Promise<DocDetail> {
+  async function readDoc(
+    name: string,
+    indexedIds?: ReadonlySet<string>,
+  ): Promise<DocDetail> {
     ensureDir();
     const meta = toMeta(name, indexedIds);
     const file = resolveSafe(dir, name);
@@ -276,8 +314,8 @@ export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
       fetchedAt = input.fetchedAt ?? prev.fetchedAt;
       // 编辑器保存时以标题作为文件名；排除自身避免同名标题自冲突
       if (input.title !== undefined) {
-        const used = new Set(listFiles().filter((n) => n !== name));
-        name = makeFileName(folderOf(name, url), title, used);
+        const used = new Set(listDocFiles(dir).filter((n) => n !== name));
+        name = makeFileName(docFolderOf(name, url), title, used);
       }
     } else {
       const folder = input.folder ?? (input.url ? "资料" : "笔记");
@@ -285,14 +323,24 @@ export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
       title = input.title?.trim() || "未命名文档";
       url = input.url ?? "";
       fetchedAt = input.fetchedAt ?? new Date().toISOString();
-      name = makeFileName(folder, title, new Set(listFiles()));
+      name = makeFileName(folder, title, new Set(listDocFiles(dir)));
     }
 
     const file = resolveSafe(dir, name);
-    writeAtomic(file, serializeDoc({ id, title, url, fetchedAt, syncedHash: input.syncedHash }, input.content));
+    writeAtomic(
+      file,
+      serializeDoc(
+        { id, title, url, fetchedAt, syncedHash: input.syncedHash },
+        input.content,
+      ),
+    );
     // 落盘成功后删除旧文件，确保同一文档在磁盘上只有一份
-    if (input.name && input.name !== name) unlinkSync(resolveSafe(dir, input.name));
-    return { ...toMeta(name), content: parseDoc(readFileSync(file, "utf8")).body };
+    if (input.name && input.name !== name)
+      unlinkSync(resolveSafe(dir, input.name));
+    return {
+      ...toMeta(name),
+      content: parseDoc(readFileSync(file, "utf8")).body,
+    };
   }
 
   async function deleteDoc(name: string): Promise<DocMeta> {
