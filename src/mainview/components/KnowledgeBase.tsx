@@ -35,7 +35,7 @@ import DocsDialogs from "./docs/DocsDialogs";
 import DocsIngestPanel from "./docs/DocsIngestPanel";
 import DocsSidebar from "./docs/DocsSidebar";
 import DocsToolbar from "./docs/DocsToolbar";
-import { useDocsPanel, type DocStatus } from "./docs/useDocsPanel";
+import { type DocStatus, useDocsPanel } from "./docs/useDocsPanel";
 import KbSidebar, { type KbView } from "./kb/KbSidebar";
 
 export default function KnowledgeBase({
@@ -207,8 +207,6 @@ export default function KnowledgeBase({
                 titleDraft={docs.editor.titleDraft}
                 setTitleDraft={docs.editor.setTitleDraft}
                 setDraft={docs.editor.setDraft}
-                syncMode={docs.editor.syncMode}
-                dirty={docs.editor.dirty}
                 previewBody={docs.editor.previewBody}
                 draft={docs.editor.draft}
                 onBlurSave={docs.editor.onBlurSave}

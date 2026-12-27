@@ -2,6 +2,7 @@ import {
   ChartNoAxesCombined,
   Database,
   Download,
+  ExternalLink,
   MessageSquareText,
   Settings,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import type {
 } from "../shared/types";
 import { api } from "./api";
 import Chat from "./components/Chat";
+import { formatDate } from "./components/docs/format";
 import type { DocStatus } from "./components/docs/useDocsPanel";
 import EvalPanel from "./components/EvalPanel";
 import KnowledgeBase from "./components/KnowledgeBase";
@@ -282,7 +284,38 @@ export default function App() {
                   </span>
                 </div>
                 {kbView === "docs" && docStatus && (
-                  <div className="flex items-center gap-4 min-w-0 ml-auto">
+                  <div className="flex items-center gap-3 min-w-0 flex-1 justify-end overflow-hidden">
+                    {docStatus.fetchedAt && (
+                      <span className="whitespace-nowrap shrink-0">
+                        {formatDate(docStatus.fetchedAt)}{" "}
+                        {docStatus.folder === "资料" ? "抓取" : "创建"}
+                      </span>
+                    )}
+                    {docStatus.url && (
+                      <a
+                        href={docStatus.url}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        title={docStatus.url}
+                        className="text-primary hover:underline inline-flex items-center gap-1 min-w-0 max-w-[220px]"
+                      >
+                        <span className="truncate">{docStatus.url}</span>
+                        <ExternalLink className="size-3 shrink-0" />
+                      </a>
+                    )}
+                    {docStatus.syncMode && (
+                      <span className="whitespace-nowrap shrink-0">
+                        同步：
+                        {docStatus.syncMode === "auto"
+                          ? "保存即自动入库"
+                          : "手动入库"}
+                      </span>
+                    )}
+                    {docStatus.dirty && (
+                      <span className="text-amber-600 whitespace-nowrap shrink-0">
+                        未保存修改，切换焦点后自动保存
+                      </span>
+                    )}
                     <span
                       className={cn(
                         "truncate",

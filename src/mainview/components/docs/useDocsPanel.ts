@@ -3,14 +3,14 @@ import type { DocDetail, DocMeta, DocsSyncMode } from "../../../shared/types";
 import { api } from "../../api";
 import type { MarkdownViewMode } from "../MarkdownEditor";
 import {
-  firstNonEmptyLineEnd,
-  selectionFormat,
-  toggleEmphasis,
-  toggleHeading,
   type ActiveFormat,
   type EmphasisKind,
+  firstNonEmptyLineEnd,
   type MarkdownSelectionEdit,
+  selectionFormat,
   type ToggleHeadingLevel,
+  toggleEmphasis,
+  toggleHeading,
 } from "./formatting";
 import { readStaged, reconcileStaged, writeStaged } from "./staging";
 import { docsInteractionReducer, initialInteractionState } from "./state";
@@ -22,6 +22,11 @@ export type DocStatus = {
   message: string;
   tone: "error" | "notice" | "normal";
   chars: number;
+  fetchedAt?: string;
+  folder?: DocMeta["folder"];
+  url?: string;
+  syncMode?: DocsSyncMode;
+  dirty?: boolean;
 };
 
 /** 文档列表与编辑器的状态与操作，供统一侧边栏与主区域复用 */
@@ -475,13 +480,32 @@ export function useDocsPanel({
 
   const message = error
     ? `错误：${error}`
-    : (notice ?? (detail?.url || "本地笔记"));
+    : (notice ?? (detail?.folder === "资料" ? "网页抓取" : "本地笔记"));
   const tone = error ? "error" : notice ? "notice" : "normal";
   const chars = draft.trim().length;
 
   useEffect(() => {
-    onStatusChange?.({ message, tone, chars });
-  }, [message, tone, chars, onStatusChange]);
+    onStatusChange?.({
+      message,
+      tone,
+      chars,
+      fetchedAt: detail?.fetchedAt,
+      folder: detail?.folder,
+      url: detail?.url,
+      syncMode,
+      dirty,
+    });
+  }, [
+    message,
+    tone,
+    chars,
+    detail?.fetchedAt,
+    detail?.folder,
+    detail?.url,
+    syncMode,
+    dirty,
+    onStatusChange,
+  ]);
 
   return {
     sidebar: {
