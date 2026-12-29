@@ -3,10 +3,10 @@ import {
   Database,
   Download,
   ExternalLink,
-  MessageSquareText,
   Settings,
+  Sparkle,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/mainview/components/ui/button";
 import {
   Tooltip,
@@ -42,9 +42,9 @@ const SELECTION_KEY = "dailyapp.kbSelection";
 const TABS: Array<{
   id: Exclude<Tab, "settings">;
   label: string;
-  icon: typeof MessageSquareText;
+  icon: typeof Sparkle;
 }> = [
-  { id: "chat", label: "问答", icon: MessageSquareText },
+  { id: "chat", label: "问答", icon: Sparkle },
   { id: "kb", label: "知识库", icon: Database },
   { id: "ingest", label: "抓取", icon: Download },
   { id: "eval", label: "评估", icon: ChartNoAxesCombined },
@@ -82,6 +82,11 @@ function reconcile(selection: Selection, names: string[]): Selection {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("chat");
+  const lastMainTab = useRef<Exclude<Tab, "settings">>("chat");
+  const openTab = (next: Tab) => {
+    if (next !== "settings") lastMainTab.current = next;
+    setTab(next);
+  };
   const [kbView, setKbView] = useState<KbView>("overview");
   const [kbs, setKbs] = useState<KnowledgeBaseInfo[]>([]);
   const [selection, setSelection] = useState<Selection>(readSelection);
@@ -172,7 +177,7 @@ export default function App() {
                     <TooltipTrigger asChild>
                       <Button
                         variant="ghost"
-                        onClick={() => setTab(t.id)}
+                        onClick={() => openTab(t.id)}
                         aria-label={t.label}
                         aria-current={tab === t.id ? "page" : undefined}
                         className={`w-full h-auto flex flex-col items-center gap-1 px-1 py-2 rounded-lg ${
@@ -198,7 +203,7 @@ export default function App() {
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
-                    onClick={() => setTab("settings")}
+                    onClick={() => openTab("settings")}
                     aria-label="设置"
                     aria-current={tab === "settings" ? "page" : undefined}
                     className={`w-full h-auto flex items-center justify-center px-1 py-2 rounded-lg ${
@@ -224,8 +229,8 @@ export default function App() {
                   kb={selection.chat}
                   onKbChange={(name) => setPageKb("chat", name)}
                   onEval={(e) => setLastEval({ ...e, kb: selection.chat })}
-                  onOpenSettings={() => setTab("settings")}
-                  onShowEval={() => setTab("eval")}
+                  onOpenSettings={() => openTab("settings")}
+                  onShowEval={() => openTab("eval")}
                 />
               </main>
             ) : tab === "kb" ? (
@@ -245,6 +250,13 @@ export default function App() {
                   onDocStatusChange={onDocStatusChange}
                 />
               </main>
+            ) : tab === "settings" ? (
+              <main className="flex-1 min-h-0 overflow-hidden bg-background">
+                <SettingsPanel
+                  onConfigChanged={refresh}
+                  onBack={() => openTab(lastMainTab.current)}
+                />
+              </main>
             ) : (
               <main className="flex-1 min-h-0 p-8 overflow-auto bg-background">
                 <div className="max-w-4xl mx-auto">
@@ -257,9 +269,6 @@ export default function App() {
                     />
                   )}
                   {tab === "eval" && <EvalPanel lastEval={lastEval} />}
-                  {tab === "settings" && (
-                    <SettingsPanel onConfigChanged={refresh} />
-                  )}
                 </div>
               </main>
             )}

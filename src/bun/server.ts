@@ -356,17 +356,22 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
     return json(publicConfig(config));
 
   // POST /api/config —— 保存配置并清空全部知识库实例缓存
-  // 关键：忽略前端传来的 apiKey，沿用磁盘文件中的 key（env 注入的 key 不落盘，见 saveConfig）
+  // 关键：空值或掩码 "***" 表示未修改，沿用磁盘 key；仅显式新密钥才写入（env 注入的 key 不落盘，见 saveConfig）
   if (path === "/api/config" && req.method === "POST") {
     const incoming = (await req.json()) as AppConfig;
     const fileCfg = readConfigFile();
+    const resolveKey = (submitted: string | undefined, disk: string | undefined) =>
+      submitted && submitted !== "***" ? submitted : (disk ?? "");
     const next: AppConfig = {
       ...incoming,
       embedding: {
         ...incoming.embedding,
-        apiKey: fileCfg.embedding?.apiKey ?? "",
+        apiKey: resolveKey(incoming.embedding?.apiKey, fileCfg.embedding?.apiKey),
       },
-      llm: { ...incoming.llm, apiKey: fileCfg.llm?.apiKey ?? "" },
+      llm: {
+        ...incoming.llm,
+        apiKey: resolveKey(incoming.llm?.apiKey, fileCfg.llm?.apiKey),
+      },
     };
     saveConfig(next);
     await rebuildPipeline();
