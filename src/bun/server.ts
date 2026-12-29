@@ -299,6 +299,8 @@ async function handleAskStream(
 const server = Bun.serve({
   port: PORT,
   hostname: HOST,
+  // 流式问答等待 LLM 首 token（本地模型冷启动可能超过默认 10s），禁用空闲超时
+  idleTimeout: 0,
   async fetch(req) {
     const started = performance.now();
     const url = new URL(req.url);

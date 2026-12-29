@@ -707,7 +707,14 @@ export default function Settings({
                                 {option.description}
                               </p>
                               {option.defaultBaseUrl !== undefined && (
-                                <SettingRow label="Base URL">
+                                <SettingRow
+                                  label="Base URL"
+                                  hint={
+                                    option.id === "ollama"
+                                      ? "Ollama 使用 http://localhost:11434，无需 /v1 后缀或 HTTPS"
+                                      : undefined
+                                  }
+                                >
                                   <Input
                                     value={
                                       state !== "未启用"
