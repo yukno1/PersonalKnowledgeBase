@@ -15,7 +15,6 @@ export type {
   EvaluationResult,
   KnowledgeBaseInfo,
   RetrievedResult,
-  RouteDecision,
   SourceRef,
   StoreStats,
   TraceStep,
