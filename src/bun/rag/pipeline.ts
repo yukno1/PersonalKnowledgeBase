@@ -29,6 +29,7 @@ import { createLLMProvider } from "./generate/llm";
 import { buildMessages, buildContext } from "./generate/prompt";
 import { evaluateAnswer } from "./evaluate/evaluate";
 import { createTracer } from "./trace";
+import { answerDirect, routeQuestion } from "./router";
 
 export interface Pipeline {
   /** 抓取一个 URL，分块入库并落盘 Markdown，返回入库统计 */
@@ -104,6 +105,15 @@ export function createPipeline(config: AppConfig, deps: PipelineDeps = {}): Pipe
     async ask(question, onToken, onStep) {
       console.log(`[pipeline] 提问：${question}`);
       const tracer = createTracer(onStep);
+
+      // 0) 意图路由：由 LLM 判断是否需要检索知识库
+      const route = await routeQuestion(question, llm, tracer);
+      if (route.decision === "direct") {
+        const answer = await answerDirect(question, llm, onToken, tracer);
+        console.log(`[pipeline] 直接回答（无需检索）：${route.reason}`);
+        return { answer, sources: [], retrieved: [], route: "direct", trace: tracer.steps };
+      }
+
       // 1) 问题向量化（与入库用同一个 embedder，保证同一向量空间）
       tracer.start(
         "embedding",
@@ -161,7 +171,7 @@ export function createPipeline(config: AppConfig, deps: PipelineDeps = {}): Pipe
         { grounded: evaluation.grounded, cited: evaluation.citedSources.length, topScore: evaluation.topScore },
       );
       console.log(`[pipeline] 回答完成：引用 ${evaluation.citedSources.join(",") || "无"}，grounded=${evaluation.grounded}`);
-      return { answer, sources, retrieved, evaluation, trace: tracer.steps };
+      return { answer, sources, retrieved, evaluation, route: "rag", trace: tracer.steps };
     },
 
     async stats() {

@@ -158,6 +158,7 @@ export default function Chat({
           sources: result.sources,
           retrieved: result.retrieved,
           evaluation: result.evaluation,
+          route: result.route,
           status: "done",
           error: undefined,
         }));

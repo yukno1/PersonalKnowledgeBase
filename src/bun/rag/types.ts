@@ -65,7 +65,7 @@ export interface SourceRef {
  * 单次问答执行轨迹中的一步（真实链路事件，不是伪造的大模型思维链）。
  * 同一个 id 会先以 running 发出、再以 done/error 发出，前端按 id 合并展示。
  */
-export type TraceStepKind = "embedding" | "tool" | "reasoning" | "generation" | "evaluation";
+export type TraceStepKind = "router" | "embedding" | "tool" | "reasoning" | "generation" | "evaluation";
 
 export interface TraceStep {
   id: string;
@@ -79,12 +79,17 @@ export interface TraceStep {
   meta?: Record<string, string | number | boolean>;
 }
 
+/** 路由决策：rag 走知识库检索，direct 由 LLM 直接回答 */
+export type RouteDecision = "rag" | "direct";
+
 /** 带溯源与执行轨迹的问答结果 */
 export interface AnswerWithSources {
   answer: string;
   sources: SourceRef[];
   retrieved: RetrievedResult[];
   evaluation?: EvaluationResult;
+  /** 本次问答是否走了知识库检索；direct 时无 sources / evaluation */
+  route?: RouteDecision;
   trace?: TraceStep[];
 }
 
@@ -200,8 +205,8 @@ export interface ChatMessage {
 /** LLM 提供者接口：统一云端 / Ollama */
 export interface LLMProvider {
   readonly name: string;
-  /** 非流式生成 */
-  chat(messages: ChatMessage[]): Promise<string>;
+  /** 非流式生成；maxTokens 用于限制路由等短回答的开销 */
+  chat(messages: ChatMessage[], options?: { maxTokens?: number }): Promise<string>;
   /** 流式生成：每产生一段文本回调一次，最后返回完整文本 */
   chatStream(messages: ChatMessage[], onToken: (token: string) => void): Promise<string>;
 }

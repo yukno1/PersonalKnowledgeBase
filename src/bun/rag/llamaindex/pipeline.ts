@@ -23,6 +23,7 @@ import { createHybridRetriever } from "../retrieve/hybrid";
 import { createLLMProvider } from "../generate/llm";
 import { buildMessages, buildContext } from "../generate/prompt";
 import { evaluateAnswer } from "../evaluate/evaluate";
+import { answerDirect, routeQuestion } from "../router";
 import { OnnxEmbeddingAdapter } from "./embedding";
 import { HandwrittenChunkNodeParser } from "./node-parser";
 import { LlamaIndexVectorStoreBridge } from "./vector-store";
@@ -87,6 +88,16 @@ export function createLlamaIndexPipeline(config: AppConfig, deps: PipelineDeps =
     async ask(question, onToken, onStep?: (step: TraceStep) => void) {
       console.log(`[llamaindex] 提问：${question}`);
       const tracer = createTracer(onStep);
+      const llm = createLLMProvider(config);
+
+      // 0) 意图路由：由 LLM 判断是否需要检索知识库
+      const route = await routeQuestion(question, llm, tracer);
+      if (route.decision === "direct") {
+        const answer = await answerDirect(question, llm, onToken, tracer);
+        console.log(`[llamaindex] 直接回答（无需检索）：${route.reason}`);
+        return { answer, sources: [], retrieved: [], route: "direct", trace: tracer.steps };
+      }
+
       tracer.start(
         "embedding",
         "embedding",
@@ -118,7 +129,6 @@ export function createLlamaIndexPipeline(config: AppConfig, deps: PipelineDeps =
       const messages = buildMessages(question, retrieved) as ChatMessage[];
       tracer.finish("reasoning.prompt", `已组装 ${messages.length} 条消息，注入 ${retrieved.length} 个片段`);
 
-      const llm = createLLMProvider(config);
       const tool = onToken ? "llm.chatStream" : "llm.chat";
       tracer.start("generation", "generation", "生成回答", `${llm.name}${onToken ? " · 流式" : ""}`, tool, {
         provider: llm.name,
@@ -142,7 +152,7 @@ export function createLlamaIndexPipeline(config: AppConfig, deps: PipelineDeps =
         { grounded: evaluation.grounded, cited: evaluation.citedSources.length, topScore: evaluation.topScore },
       );
       console.log(`[llamaindex] 回答完成：引用 ${evaluation.citedSources.join(",") || "无"}，grounded=${evaluation.grounded}`);
-      return { answer, sources, retrieved, evaluation, trace: tracer.steps };
+      return { answer, sources, retrieved, evaluation, route: "rag", trace: tracer.steps };
     },
 
     async stats(): Promise<StoreStats> {

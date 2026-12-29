@@ -112,6 +112,11 @@ export default function ChatMessageView({
       <div className="min-w-0 flex-1 space-y-2.5">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span className="font-semibold text-foreground">RAG Copilot</span>
+          {message.route === "direct" && (
+            <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
+              无需检索
+            </Badge>
+          )}
           {message.evaluation && (
             <Badge
               variant={message.evaluation.grounded ? "secondary" : "outline"}

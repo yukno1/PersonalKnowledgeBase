@@ -11,8 +11,13 @@ function createCloudProvider(config: LLMConfig): LLMProvider {
   const baseUrl = (config.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "");
   const apiKey = config.apiKey ?? process.env.LLM_API_KEY ?? process.env.OPENAI_API_KEY ?? "";
 
-  function body(messages: ChatMessage[], stream: boolean) {
-    return JSON.stringify({ model: config.model, messages, stream });
+  function body(messages: ChatMessage[], stream: boolean, maxTokens?: number) {
+    return JSON.stringify({
+      model: config.model,
+      messages,
+      stream,
+      ...(maxTokens ? { max_tokens: maxTokens } : {}),
+    });
   }
   function headers() {
     return {
@@ -23,12 +28,12 @@ function createCloudProvider(config: LLMConfig): LLMProvider {
 
   return {
     name: `cloud:${config.model}`,
-    async chat(messages) {
+    async chat(messages, options) {
       if (!apiKey) throw new Error("[llm:cloud] 缺少 apiKey，请配置 LLM_API_KEY");
       const res = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: headers(),
-        body: body(messages, false),
+        body: body(messages, false, options?.maxTokens),
       });
       if (!res.ok) throw new Error(`[llm:cloud] HTTP ${res.status}: ${await res.text()}`);
       const data = (await res.json()) as { choices: Array<{ message: { content: string } }> };
@@ -84,11 +89,16 @@ function createOllamaProvider(config: LLMConfig): LLMProvider {
 
   return {
     name: `ollama:${model}`,
-    async chat(messages) {
+    async chat(messages, options) {
       const res = await fetch(`${baseUrl}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model, messages: ollamaMessages(messages), stream: false }),
+        body: JSON.stringify({
+          model,
+          messages: ollamaMessages(messages),
+          stream: false,
+          ...(options?.maxTokens ? { options: { num_predict: options.maxTokens } } : {}),
+        }),
       });
       if (!res.ok) throw new Error(`[llm:ollama] HTTP ${res.status}: ${await res.text()}`);
       const data = (await res.json()) as { message: { content: string } };

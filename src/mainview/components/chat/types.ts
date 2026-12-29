@@ -1,6 +1,7 @@
 import type {
   EvaluationResult,
   RetrievedResult,
+  RouteDecision,
   SourceRef,
   TraceStep,
 } from "../../../shared/types";
@@ -16,6 +17,7 @@ export interface ChatMessageItem {
   sources?: SourceRef[];
   retrieved?: RetrievedResult[];
   evaluation?: EvaluationResult;
+  route?: RouteDecision;
   error?: string;
 }
 

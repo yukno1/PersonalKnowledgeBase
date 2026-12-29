@@ -2,7 +2,7 @@
  * Prompt 组装：手写上下文拼接，带引用编号和防幻觉约束。
  * 这是"检索结果 → LLM 输入"的桥梁，写好它能显著降低幻觉。
  */
-import type { RetrievedResult, SourceRef } from "../types";
+import type { ChatMessage, RetrievedResult, SourceRef } from "../types";
 
 const SYSTEM_PROMPT = `你是一个基于给定资料回答问题的助手。规则：
 1. 只使用下面【参考资料】中的内容回答，不要编造资料里没有的信息。
@@ -40,6 +40,16 @@ export function buildMessages(question: string, items: RetrievedResult[]): Array
   return [
     { role: "system", content: SYSTEM_PROMPT },
     { role: "user", content: userContent },
+  ];
+}
+
+const DIRECT_SYSTEM_PROMPT = `你是一个友好的中文助手。用户的问题不需要检索知识库，请直接、简洁地回答，不要添加资料引用编号，也不要说"资料中没有相关信息"。`;
+
+/** 路由判定为 direct 时的消息：不注入参考资料，不要求引用 */
+export function buildDirectMessages(question: string): ChatMessage[] {
+  return [
+    { role: "system", content: DIRECT_SYSTEM_PROMPT },
+    { role: "user", content: question },
   ];
 }
 
