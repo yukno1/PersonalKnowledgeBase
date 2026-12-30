@@ -9,6 +9,7 @@ type DocsIngestPanelProps = {
   staged: string[];
   committing: boolean;
   error: string | null;
+  collapsed: boolean;
   onStage: (name: string) => void;
   onUnstage: (name: string) => void;
   onStageAll: () => void;
@@ -16,12 +17,13 @@ type DocsIngestPanelProps = {
   onCommit: () => void;
 };
 
-/** 文档编辑页右侧功能栏：像 Git 一样先暂存未入库文件，再统一入库 */
+/** 文档编辑页右侧功能栏：像 Git 一样先暂存未入库文件，再统一入库；折叠时不渲染，避免留下边条 */
 export default function DocsIngestPanel({
   list,
   staged,
   committing,
   error,
+  collapsed,
   onStage,
   onUnstage,
   onStageAll,
@@ -38,15 +40,35 @@ export default function DocsIngestPanel({
   const stagedDocs = staged
     .map((name) => byName.get(name))
     .filter((d): d is DocMeta => Boolean(d && !d.synced));
+  if (collapsed) return null;
 
   return (
     <aside className="w-[268px] shrink-0 border-l border-border flex flex-col bg-background">
-      <div className="h-11 shrink-0 px-4 flex items-center justify-between border-b border-border">
+      <div className="h-11 shrink-0 px-4 flex items-center gap-2 border-b border-border">
         <span className="text-sm font-semibold">入库</span>
         <span className="text-[11px] text-muted-foreground">
           {unsynced.length} 个未入库
         </span>
       </div>
+
+      <div className="h-10 shrink-0 px-4 flex items-center justify-end border-b border-border">
+        <Button
+          variant="outline"
+          size="xs"
+          disabled={committing || stagedDocs.length === 0}
+          onClick={onCommit}
+          title="将暂存文件入库"
+        >
+          <RefreshCw className={cn(committing && "animate-spin")} />
+          {committing ? "入库中…" : "入库"}
+        </Button>
+      </div>
+
+      {error && (
+        <p className="shrink-0 border-b border-border px-3 py-1.5 text-[11px] text-destructive break-all">
+          {error}
+        </p>
+      )}
 
       <ScrollArea className="flex-1 min-h-0">
         <div className="px-3 py-3 space-y-4">
@@ -153,22 +175,6 @@ export default function DocsIngestPanel({
         </div>
       </ScrollArea>
 
-      <div className="shrink-0 border-t border-border p-3 space-y-2">
-        {error && (
-          <p className="text-[11px] text-destructive break-all">{error}</p>
-        )}
-        <Button
-          size="sm"
-          className="w-full"
-          disabled={committing || stagedDocs.length === 0}
-          onClick={onCommit}
-        >
-          <RefreshCw className={cn(committing && "animate-spin")} />
-          {committing
-            ? "入库中…"
-            : `入库${stagedDocs.length > 0 ? ` (${stagedDocs.length})` : ""}`}
-        </Button>
-      </div>
     </aside>
   );
 }

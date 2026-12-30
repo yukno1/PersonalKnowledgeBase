@@ -16,6 +16,23 @@ import { readStaged, reconcileStaged, writeStaged } from "./staging";
 import { docsInteractionReducer, initialInteractionState } from "./state";
 
 const EMPTY_FORMAT: ActiveFormat = { heading: 0, bold: false, italic: false };
+const INGEST_COLLAPSED_KEY = "dailyapp.docs.ingestCollapsed";
+
+function readIngestCollapsed(): boolean {
+  try {
+    return localStorage.getItem(INGEST_COLLAPSED_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function writeIngestCollapsed(collapsed: boolean): void {
+  try {
+    localStorage.setItem(INGEST_COLLAPSED_KEY, String(collapsed));
+  } catch {
+    // 本地存储不可用时仅丢失折叠状态，不影响当次操作
+  }
+}
 
 /** 文档状态栏展示内容，由 useDocsPanel 上报给外层统一状态栏 */
 export type DocStatus = {
@@ -72,6 +89,14 @@ export function useDocsPanel({
   const [staged, setStaged] = useState<string[]>(() => readStaged(kb));
   const [committing, setCommitting] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
+  const [ingestCollapsed, setIngestCollapsed] = useState(readIngestCollapsed);
+
+  function toggleIngestCollapsed() {
+    setIngestCollapsed((prev) => {
+      writeIngestCollapsed(!prev);
+      return !prev;
+    });
+  }
 
   useEffect(() => {
     writeStaged(kb, staged);
@@ -555,6 +580,8 @@ export function useDocsPanel({
       onStageAll: stageAll,
       onClearStaged: clearStaged,
       onCommit: handleCommit,
+      collapsed: ingestCollapsed,
+      onToggleCollapsed: toggleIngestCollapsed,
     },
     dialogs: {
       dialog: ui.dialog,

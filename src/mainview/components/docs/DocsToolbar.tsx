@@ -1,4 +1,11 @@
-import { Bold, Eye, Italic, Pencil } from "lucide-react";
+import {
+  Bold,
+  Eye,
+  Italic,
+  PanelRightClose,
+  PanelRightOpen,
+  Pencil,
+} from "lucide-react";
 import { Button } from "@/mainview/components/ui/button";
 import {
   Tooltip,
@@ -20,6 +27,8 @@ type DocsToolbarProps = {
   activeFormat: ActiveFormat;
   onHeading: (level: ToggleHeadingLevel) => void;
   onEmphasis: (kind: EmphasisKind) => void;
+  ingestCollapsed: boolean;
+  onToggleIngest: () => void;
 };
 
 export default function DocsToolbar({
@@ -29,33 +38,51 @@ export default function DocsToolbar({
   activeFormat,
   onHeading,
   onEmphasis,
+  ingestCollapsed,
+  onToggleIngest,
 }: DocsToolbarProps) {
   return (
     <div className="shrink-0 border-b border-border">
-      <div className="h-11 pl-10 pr-4 flex items-center justify-end">
+      <div className="h-11 pl-10 pr-4 flex items-center justify-end gap-2">
         {detail && (
-          <div className="flex items-center gap-2 shrink-0">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  onClick={() =>
-                    setViewMode(viewMode === "preview" ? "edit" : "preview")
-                  }
-                  aria-label={
-                    viewMode === "preview" ? "切换到编辑" : "切换到预览"
-                  }
-                >
-                  {viewMode === "preview" ? <Eye /> : <Pencil />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {viewMode === "preview" ? "切换到编辑" : "切换到预览"}
-              </TooltipContent>
-            </Tooltip>
-          </div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon-sm"
+                onClick={() =>
+                  setViewMode(viewMode === "preview" ? "edit" : "preview")
+                }
+                aria-label={
+                  viewMode === "preview" ? "切换到编辑" : "切换到预览"
+                }
+              >
+                {viewMode === "preview" ? <Eye /> : <Pencil />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {viewMode === "preview" ? "切换到编辑" : "切换到预览"}
+            </TooltipContent>
+          </Tooltip>
         )}
+
+        <div className="shrink-0">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon-sm"
+                onClick={onToggleIngest}
+                aria-label={ingestCollapsed ? "展开入库侧栏" : "折叠入库侧栏"}
+              >
+                {ingestCollapsed ? <PanelRightOpen /> : <PanelRightClose />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {ingestCollapsed ? "展开入库侧栏" : "折叠入库侧栏"}
+            </TooltipContent>
+          </Tooltip>
+        </div>
       </div>
 
       {detail && viewMode === "edit" && (

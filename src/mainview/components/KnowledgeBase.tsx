@@ -200,6 +200,8 @@ export default function KnowledgeBase({
                 activeFormat={docs.editor.activeFormat}
                 onHeading={docs.editor.onHeading}
                 onEmphasis={docs.editor.onEmphasis}
+                ingestCollapsed={docs.ingest.collapsed}
+                onToggleIngest={docs.ingest.onToggleCollapsed}
               />
               <DocsBody
                 detail={docs.editor.detail}
