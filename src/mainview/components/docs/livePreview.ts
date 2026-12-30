@@ -16,6 +16,7 @@ export type PreviewToken = {
 };
 
 const HEADING = /^(\s{0,3})(#{1,6})(\s+)(.*)$/;
+const FENCE = /^(\s{0,3})(`{3,}|~{3,})(.*)$/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const QUOTE = /^(\s{0,3})(>+\s?)(.*)$/;
 const LIST = /^(\s*)([-*+]|\d+[.)])(\s+)(.*)$/;
@@ -78,15 +79,28 @@ function parseInline(input: string, base: PreviewStyle): PreviewToken[] {
 }
 
 /** 把单行 Markdown 拆成带样式标记的 token；拼接后的文本恒等于输入 */
-export function previewLine(line: string): PreviewToken[] {
+export function previewLine(line: string, inCodeBlock = false): PreviewToken[] {
+  // 代码块内内容按纯文本处理，避免 *、` 等被当成行内标记
+  if (inCodeBlock) return [plain(line)];
+
+  // 围栏标记作为整体语法 token，避免行内代码正则把 ``` 误拆成 ` + `代码`
+  const fence = FENCE.exec(line);
+  if (fence) {
+    return [
+      plain(fence[1] ?? ""),
+      syntax(fence[2] ?? ""),
+      plain(fence[3] ?? ""),
+    ];
+  }
+
   const heading = HEADING.exec(line);
   if (heading) {
     const level = heading[2]?.length as 1 | 2 | 3 | 4 | 5 | 6;
     const style: PreviewStyle = { heading: level };
     return [
       plain(heading[1] ?? ""),
-      syntax(heading[2] ?? "", style),
-      plain(heading[3] ?? ""),
+      // 标记后的空格属于标题语法，非活动行需连空格一起隐藏
+      syntax((heading[2] ?? "") + (heading[3] ?? ""), style),
       ...parseInline(heading[4] ?? "", style),
     ];
   }
@@ -108,8 +122,8 @@ export function previewLine(line: string): PreviewToken[] {
   if (list) {
     return [
       plain(list[1] ?? ""),
-      syntax(list[2] ?? ""),
-      plain(list[3] ?? ""),
+      // 列表标记后的空格同样属于语法，隐藏时一并处理
+      syntax((list[2] ?? "") + (list[3] ?? "")),
       ...parseInline(list[4] ?? "", {}),
     ];
   }
@@ -117,9 +131,89 @@ export function previewLine(line: string): PreviewToken[] {
   return parseInline(line, {});
 }
 
+/** 行级块类型，供编辑态镜像层套用与阅读视图一致的块样式 */
+export type PreviewLineMeta = {
+  heading?: 1 | 2 | 3 | 4 | 5 | 6;
+  rule?: boolean;
+  quote?: boolean;
+  list?: "unordered" | "ordered";
+  /** 围栏代码块中的行角色、语言与代码行号 */
+  codeBlock?: {
+    role: "open" | "body" | "close";
+    lang: string;
+    no: number;
+  };
+};
+
+function singleLineMeta(line: string): PreviewLineMeta {
+  const fence = FENCE.exec(line);
+  if (fence) {
+    return {
+      codeBlock: {
+        role: "open",
+        lang: (fence[3] ?? "").trim().split(/\s+/)[0] ?? "",
+        no: 0,
+      },
+    };
+  }
+  const heading = HEADING.exec(line);
+  if (heading) {
+    return { heading: heading[2]?.length as 1 | 2 | 3 | 4 | 5 | 6 };
+  }
+  if (RULE.test(line)) return { rule: true };
+  if (QUOTE.test(line)) return { quote: true };
+  const list = LIST.exec(line);
+  if (list) {
+    return { list: /^\d+[.)]$/.test(list[2] ?? "") ? "ordered" : "unordered" };
+  }
+  return {};
+}
+
+/** 解析单行块类型，与 previewLine 使用相同的块级正则 */
+export function previewLineMeta(line: string): PreviewLineMeta {
+  return singleLineMeta(line);
+}
+
+/** 按完整正文解析块类型，跟踪跨行围栏代码块并给出代码行号 */
+export function previewLinesMeta(content: string): PreviewLineMeta[] {
+  let fenceChar = "";
+  let fenceLen = 0;
+  let lang = "";
+  let codeNo = 0;
+  return content.split("\n").map((line) => {
+    const fence = FENCE.exec(line);
+    const marker = fence?.[2] ?? "";
+    if (fenceChar) {
+      const closing =
+        fence !== null &&
+        marker[0] === fenceChar &&
+        marker.length >= fenceLen &&
+        (fence[3] ?? "").trim() === "";
+      if (closing) {
+        fenceChar = "";
+        return { codeBlock: { role: "close", lang, no: 0 } };
+      }
+      codeNo += 1;
+      return { codeBlock: { role: "body", lang, no: codeNo } };
+    }
+    // 反引号围栏信息串不能包含反引号（CommonMark）
+    if (fence && !(marker[0] === "`" && (fence[3] ?? "").includes("`"))) {
+      fenceChar = marker[0] ?? "";
+      fenceLen = marker.length;
+      lang = (fence[3] ?? "").trim().split(/\s+/)[0] ?? "";
+      codeNo = 0;
+      return { codeBlock: { role: "open", lang, no: 0 } };
+    }
+    return singleLineMeta(line);
+  });
+}
+
 /** 将正文按行解析为格式预览 token；保留空行与末尾换行对应的行 */
 export function previewLines(content: string): PreviewToken[][] {
-  return content.split("\n").map(previewLine);
+  const metas = previewLinesMeta(content);
+  return content.split("\n").map((line, i) =>
+    previewLine(line, metas[i]?.codeBlock?.role === "body"),
+  );
 }
 
 /** 光标或选区覆盖的行区间 [startLine, endLine)，用于仅在活动行显示 Markdown 语法标记 */

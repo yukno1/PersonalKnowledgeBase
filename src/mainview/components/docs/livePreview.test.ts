@@ -3,7 +3,9 @@ import {
   activeLineRange,
   type PreviewToken,
   previewLine,
+  previewLineMeta,
   previewLines,
+  previewLinesMeta,
 } from "./livePreview";
 
 function textOf(tokens: PreviewToken[]): string {
@@ -28,14 +30,18 @@ test("解析后拼接的文本与原行完全一致", () => {
   }
 });
 
-test("标题级别与语法标记分离", () => {
+test("标题级别与语法标记分离，标记后的空格算语法", () => {
   const tokens = previewLine("## 二级标题");
   expect(tokens).toEqual([
     { text: "", style: {} },
-    { text: "##", style: { heading: 2 }, syntax: true },
-    { text: " ", style: {} },
+    { text: "## ", style: { heading: 2 }, syntax: true },
     { text: "二级标题", style: { heading: 2 } },
   ]);
+  expect(previewLine("##   二级标题")[1]).toEqual({
+    text: "##   ",
+    style: { heading: 2 },
+    syntax: true,
+  });
 });
 
 test("加粗与斜体标记弱化、内容带样式，支持嵌套", () => {
@@ -70,7 +76,7 @@ test("行内代码、链接、引用与列表标记", () => {
     syntax: true,
   });
   expect(previewLine("- 项目")[1]).toEqual({
-    text: "-",
+    text: "- ",
     style: {},
     syntax: true,
   });
@@ -79,6 +85,48 @@ test("行内代码、链接、引用与列表标记", () => {
     style: {},
     syntax: true,
   });
+});
+
+test("行级块类型与块级正则一致", () => {
+  expect(previewLineMeta("# 标题")).toEqual({ heading: 1 });
+  expect(previewLineMeta("### 小标题")).toEqual({ heading: 3 });
+  expect(previewLineMeta("---")).toEqual({ rule: true });
+  expect(previewLineMeta("> 引用")).toEqual({ quote: true });
+  expect(previewLineMeta("- 列表")).toEqual({ list: "unordered" });
+  expect(previewLineMeta("1. 有序")).toEqual({ list: "ordered" });
+  expect(previewLineMeta("普通正文")).toEqual({});
+});
+
+test("围栏标记作为整体语法，代码块内不解析行内标记", () => {
+  expect(previewLine("```java")).toEqual([
+    { text: "", style: {} },
+    { text: "```", style: {}, syntax: true },
+    { text: "java", style: {} },
+  ]);
+  expect(previewLine("**粗体** 与 `代码`", true)).toEqual([
+    { text: "**粗体** 与 `代码`", style: {} },
+  ]);
+  const lines = previewLines("```java\n**粗体**\n```");
+  expect(lines.map(textOf)).toEqual(["```java", "**粗体**", "```"]);
+  expect(lines[1]).toEqual([{ text: "**粗体**", style: {} }]);
+});
+
+test("跨行跟踪围栏代码块的语言与行号", () => {
+  const doc = "# 标题\n```java\npackage abc;\n\npublic class Hello {}\n```\n正文";
+  expect(previewLinesMeta(doc)).toEqual([
+    { heading: 1 },
+    { codeBlock: { role: "open", lang: "java", no: 0 } },
+    { codeBlock: { role: "body", lang: "java", no: 1 } },
+    { codeBlock: { role: "body", lang: "java", no: 2 } },
+    { codeBlock: { role: "body", lang: "java", no: 3 } },
+    { codeBlock: { role: "close", lang: "java", no: 0 } },
+    {},
+  ]);
+  expect(previewLinesMeta("~~~\ncode\n~~~")).toEqual([
+    { codeBlock: { role: "open", lang: "", no: 0 } },
+    { codeBlock: { role: "body", lang: "", no: 1 } },
+    { codeBlock: { role: "close", lang: "", no: 0 } },
+  ]);
 });
 
 test("按行拆分保留空行与末尾换行", () => {
