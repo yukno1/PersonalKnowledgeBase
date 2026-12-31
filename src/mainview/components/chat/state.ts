@@ -1,4 +1,4 @@
-import type { TraceStep } from "../../../shared/types";
+import type { SourceRef, TraceStep } from "../../../shared/types";
 import type { ChatMessageItem, ChatSession } from "./types";
 
 const STORAGE_KEY = "dailyapp.chatSessions";
@@ -29,6 +29,31 @@ export function upsertStep(steps: TraceStep[], step: TraceStep): TraceStep[] {
   const next = [...steps];
   next[index] = step;
   return next;
+}
+
+/** 从答案正文抽出引用编号（跳过代码块，与正文高亮规则一致） */
+export function extractCitedNumbers(content: string): number[] {
+  const nums = new Set<number>();
+  content.replace(/(```[\s\S]*?```|`[^`]*`)|\[(\d+)\]/g, (_match, code: string | undefined, num: string | undefined) => {
+    if (!code && num) nums.add(Number(num));
+    return "";
+  });
+  return [...nums];
+}
+
+/**
+ * 只展示答案真正引用到的来源。
+ * 后端 sources 是本次召回的候选片段，答案未引用（grounded=false）时把它们挂成
+ * "引用来源"会看起来像上一轮残留的引用，因此这里按 citedSources 过滤。
+ */
+export function visibleSources(message: ChatMessageItem): SourceRef[] {
+  const sources = message.sources ?? [];
+  if (sources.length === 0) return [];
+  const cited = message.evaluation
+    ? message.evaluation.citedSources
+    : extractCitedNumbers(message.content);
+  const citedSet = new Set(cited);
+  return sources.filter((s) => citedSet.has(s.index));
 }
 
 /** 按更新时间倒序分组，供侧边栏展示 */

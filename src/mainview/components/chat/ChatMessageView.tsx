@@ -1,18 +1,10 @@
-import {
-  AlertCircle,
-  BadgeCheck,
-  ChevronDown,
-  ChevronRight,
-  ExternalLink,
-  Quote,
-  Sparkles,
-} from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronRight, ExternalLink, Quote, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Badge } from "@/mainview/components/ui/badge";
 import { Button } from "@/mainview/components/ui/button";
 import { cn } from "@/mainview/lib/utils";
+import { visibleSources } from "./state";
 import type { ChatMessageItem } from "./types";
 import TracePanel from "./TracePanel";
 
@@ -77,7 +69,7 @@ export default function ChatMessageView({
 }) {
   const [sourcesOpen, setSourcesOpen] = useState(true);
   const [highlightedSource, setHighlightedSource] = useState<number | null>(null);
-  const sources = message.sources ?? [];
+  const sources = useMemo(() => visibleSources(message), [message]);
 
   function handleCite(index: number) {
     setSourcesOpen(true);
@@ -112,18 +104,6 @@ export default function ChatMessageView({
       <div className="min-w-0 flex-1 space-y-2.5">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span className="font-semibold text-foreground">RAG Copilot</span>
-          {message.evaluation && (
-            <Badge
-              variant={message.evaluation.grounded ? "secondary" : "outline"}
-              className={cn(
-                "h-5 gap-1 px-1.5 text-[10px] font-normal",
-                message.evaluation.grounded && "bg-emerald-50 text-emerald-700 border-emerald-200",
-              )}
-            >
-              <BadgeCheck className="size-3" />
-              grounded={String(message.evaluation.grounded)}
-            </Badge>
-          )}
         </div>
 
         {message.trace && message.trace.length > 0 && (

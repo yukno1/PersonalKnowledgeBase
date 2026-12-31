@@ -232,6 +232,7 @@ const REAL_MODEL_DIR = projectPath("data/models/Xenova/bge-small-zh-v1.5");
 const hasRealModel =
   ["config.json", "tokenizer.json"].every((f) => existsSync(path.join(REAL_MODEL_DIR, f))) &&
   (existsSync(path.join(REAL_MODEL_DIR, "model_qint8.onnx")) ||
+    existsSync(path.join(REAL_MODEL_DIR, "onnx/model_qint8.onnx")) ||
     existsSync(path.join(REAL_MODEL_DIR, "onnx/model_quantized.onnx")));
 const realModelTest = hasRealModel ? test : test.skip;
 

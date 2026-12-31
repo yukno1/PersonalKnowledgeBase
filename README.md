@@ -120,6 +120,22 @@ data/models/Xenova/bge-small-zh-v1.5/
 - **CLS pooling + L2 归一化**：bge 取 `[CLS]` 位作整句向量；v3 的参数名是小写 `cls`，归一化后余弦相似度退化为点积。
 - **512 维**：切换模型或维度后须重建所有知识库索引（删 `data/kbs/<名称>/kb.orama` 重新抓取）。
 
+## 意图路由本地模型（laya-onnx）
+
+问答在检索前由本地 ONNX 决策模型 `onnx-community/laya-onnx` 判断是否需要检索知识库（`src/bun/rag/router-laya.ts`），不再占用生成 LLM。模型需手动放置：
+
+```
+data/models/onnx-community/laya-onnx/
+├── config.json
+├── tokenizer.json
+├── tokenizer_config.json
+└── onnx/
+    ├── model_fp16.onnx          # 计算图
+    └── model_fp16.onnx_data     # 外部权重（缺失会导致加载失败）
+```
+
+可从 `https://hf-mirror.com/onnx-community/laya-ONNX` 手动下载。路由使用独立的多线程 onnxruntime-web WASM 实例（不占用嵌入的单线程实例），并显式挂载外部权重、精简提示词以缩短序列；模型缺失或推理失败时按关键词规则兜底（非问候类默认走检索），不中断问答。
+
 ## LlamaIndex 编排（默认引擎）
 
 应用默认 `config.engine = "llamaindex"`，用 `llamaindex@0.12.1`（精确锁版本）驱动入库与索引生命周期；`handwritten` 保留原来的 `pipeline.ts` 作为原理学习与回退入口，36 个既有测试全部保持通过。

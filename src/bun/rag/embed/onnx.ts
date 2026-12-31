@@ -13,8 +13,8 @@
  *  3. 离线：env.allowRemoteModels=false，只读 data/models/ 本地目录，不触发任何下载。
  *  4. CLS pooling + L2 normalize：bge 系列用 [CLS] 位作整句向量；v3 的参数名是小写 "cls"。
  *     归一化后余弦相似度=点积。
- *  5. 兼容两种模型文件布局：transformers.js 标准的 onnx/model_quantized.onnx，
- *     以及部分镜像/转换脚本产出的根目录 model_qint8.onnx（见 resolveModelLayout）。
+ *  5. 兼容三种模型文件布局：transformers.js 标准的 onnx/model_quantized.onnx，
+ *     以及部分镜像/转换脚本产出的 model_qint8.onnx（根目录或 onnx/ 子目录，见 resolveModelLayout）。
  *
  * 可注入依赖（deps）仅用于测试：无需真实模型/WASM 即可验证校验逻辑与调用契约。
  */
@@ -50,6 +50,7 @@ const MODEL_BASE_DIR = "data/models";
 const COMMON_FILES = ["config.json", "tokenizer.json"];
 const CANONICAL_MODEL_FILE = "onnx/model_quantized.onnx";
 const FLAT_MODEL_FILE = "model_qint8.onnx";
+const ONNX_SUBFOLDER_MODEL_FILE = `onnx/${FLAT_MODEL_FILE}`;
 
 /** 解析出的模型文件布局，决定 pipeline 的 subfolder / model_file_name / dtype */
 export interface ModelLayout {
@@ -61,9 +62,10 @@ export interface ModelLayout {
 }
 
 /**
- * 校验模型文件并返回加载布局。兼容两种常见目录：
+ * 校验模型文件并返回加载布局。兼容三种常见目录：
  *   A. transformers.js 标准：onnx/model_quantized.onnx（dtype=q8 + subfolder=onnx）
- *   B. 扁平 qint8 文件：model_qint8.onnx（dtype=fp32 + 显式文件名，避免被拼成 _quantized.onnx）
+ *   B. 根目录扁平 qint8 文件：model_qint8.onnx（dtype=fp32 + 显式文件名，避免被拼成 _quantized.onnx）
+ *   C. onnx/ 子目录的 qint8 文件：onnx/model_qint8.onnx（同上，仅多 subfolder=onnx，镜像常见布局）
  */
 export function checkModelFiles(modelId: string, baseDir: string = projectPath(MODEL_BASE_DIR)): ModelLayout {
   const dir = path.join(baseDir, modelId);
@@ -73,7 +75,7 @@ export function checkModelFiles(modelId: string, baseDir: string = projectPath(M
       `[embed:onnx] 模型文件缺失，无法加载 ${modelId}。\n` +
         `  期望目录：${dir}\n` +
         `  缺失文件：${missingCommon.join(", ")}\n` +
-        `  ONNX 权重二选一：${CANONICAL_MODEL_FILE} 或 ${FLAT_MODEL_FILE}\n` +
+        `  ONNX 权重三选一：${CANONICAL_MODEL_FILE}、${FLAT_MODEL_FILE} 或 ${ONNX_SUBFOLDER_MODEL_FILE}\n` +
         `  请把模型文件放到上述目录（可从 https://hf-mirror.com/${modelId} 手动下载），` +
         `或在「设置」里把 embedding provider 切到 cloud / ollama API。`,
     );
@@ -85,13 +87,17 @@ export function checkModelFiles(modelId: string, baseDir: string = projectPath(M
   if (fileExists(path.join(dir, FLAT_MODEL_FILE))) {
     return { subfolder: "", modelFileName: "model_qint8", dtype: "fp32", descriptor: FLAT_MODEL_FILE };
   }
+  if (fileExists(path.join(dir, ONNX_SUBFOLDER_MODEL_FILE))) {
+    return { subfolder: "onnx", modelFileName: "model_qint8", dtype: "fp32", descriptor: ONNX_SUBFOLDER_MODEL_FILE };
+  }
 
   throw new Error(
     `[embed:onnx] 模型文件缺失，无法加载 ${modelId}。\n` +
       `  目录：${dir}\n` +
-      `  已有 config.json / tokenizer.json，但 ONNX 权重文件二选一即可：\n` +
+      `  已有 config.json / tokenizer.json，但 ONNX 权重文件三选一即可：\n` +
       `    A. ${CANONICAL_MODEL_FILE}（transformers.js 标准 q8 布局）\n` +
-      `    B. ${FLAT_MODEL_FILE}（部分镜像/转换脚本的扁平文件）\n` +
+      `    B. ${FLAT_MODEL_FILE}（部分镜像/转换脚本的根目录扁平文件）\n` +
+      `    C. ${ONNX_SUBFOLDER_MODEL_FILE}（onnx/ 子目录下的扁平文件）\n` +
       `  可从 https://hf-mirror.com/${modelId} 手动下载，或在「设置」里把 embedding provider 切到 cloud / ollama API。`,
   );
 }
@@ -99,8 +105,9 @@ export function checkModelFiles(modelId: string, baseDir: string = projectPath(M
 /**
  * 注入 WASM 后端：从 transformers 入口解析其依赖的 onnxruntime-web，
  * 先设好 wasmPaths 再挂到 globalThis，让 transformers 优先用它而非 native binding。
+ * 单线程，覆盖嵌入加载路径；意图路由（router-laya.ts）另起独立实例以开启多线程。
  */
-async function injectWasmBackend(): Promise<void> {
+export async function injectWasmBackend(): Promise<void> {
   const g = globalThis as Record<symbol, unknown>;
   if (g[ORT_SYMBOL]) return; // 已注入，幂等
 

@@ -58,7 +58,12 @@ export default function ChatSidebar({
         <aside className="w-12 shrink-0 border-r border-border bg-[var(--sidebar-bg)] flex flex-col items-center py-3 gap-2">
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" onClick={onToggleCollapse} aria-label="展开侧边栏">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={onToggleCollapse}
+                aria-label="展开侧边栏"
+              >
                 <PanelLeftOpen />
               </Button>
             </TooltipTrigger>
@@ -66,7 +71,12 @@ export default function ChatSidebar({
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="secondary" size="icon-sm" onClick={onNew} aria-label="新建对话">
+              <Button
+                variant="secondary"
+                size="icon-sm"
+                onClick={onNew}
+                aria-label="新建对话"
+              >
                 <MessageSquarePlus />
               </Button>
             </TooltipTrigger>
@@ -89,15 +99,19 @@ export default function ChatSidebar({
         >
           <PanelLeftClose />
         </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onNew}
-          className="h-8 gap-1.5 rounded-lg px-2.5 text-xs font-medium"
-        >
-          <MessageSquarePlus className="size-3.5" />
-          新建对话
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              onClick={onNew}
+              aria-label="新建对话"
+            >
+              <MessageSquarePlus />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">新建对话</TooltipContent>
+        </Tooltip>
       </div>
 
       <div className="px-3 pb-2">
@@ -161,9 +175,13 @@ export default function ChatSidebar({
                         {s.title}
                       </div>
                       <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                        <span className="truncate">{s.kb || "未指定知识库"}</span>
+                        <span className="truncate">
+                          {s.kb || "未指定知识库"}
+                        </span>
                         <span>·</span>
-                        <span className="shrink-0">{formatRelativeTime(s.updatedAt)}</span>
+                        <span className="shrink-0">
+                          {formatRelativeTime(s.updatedAt)}
+                        </span>
                       </div>
                     </button>
                     <button

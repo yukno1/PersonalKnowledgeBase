@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { TraceStep } from "../../../shared/types";
-import { groupSessions, makeTitle, patchMessage, upsertStep } from "./state";
-import type { ChatSession } from "./types";
+import { extractCitedNumbers, groupSessions, makeTitle, patchMessage, upsertStep, visibleSources } from "./state";
+import type { ChatMessageItem, ChatSession } from "./types";
 
 const step = (id: string, status: TraceStep["status"]): TraceStep => ({
   id,
@@ -57,5 +57,57 @@ describe("聊天会话交互状态", () => {
     expect(next[0]!.messages[0]!.content).toBe("答");
     expect(next[0]!.messages[1]!.content).toBe("hi");
     expect(next[1]!.messages.length).toBe(0);
+  });
+});
+
+describe("引用来源过滤", () => {
+  const sources = [
+    { index: 1, chunkId: "c1", documentId: "d1", url: "u1", title: "t1", text: "x" },
+    { index: 2, chunkId: "c2", documentId: "d1", url: "u1", title: "t2", text: "y" },
+    { index: 3, chunkId: "c3", documentId: "d2", url: "u2", title: "t3", text: "z" },
+  ];
+  const assistant = (patch: Partial<ChatMessageItem>): ChatMessageItem => ({
+    id: "m1",
+    role: "assistant",
+    content: "",
+    createdAt: 0,
+    status: "done",
+    ...patch,
+  });
+
+  test("答案未引用任何来源时不展示（即使有召回片段）", () => {
+    const m = assistant({
+      content: "资料中没有相关信息。",
+      sources,
+      evaluation: { hitRate: null, topScore: 0.016, citedSources: [], grounded: false, retrievedCount: 3 },
+    });
+    expect(visibleSources(m)).toEqual([]);
+  });
+
+  test("只保留实际引用到的编号", () => {
+    const m = assistant({
+      content: "根据资料[2]，……",
+      sources,
+      evaluation: { hitRate: null, topScore: 0.8, citedSources: [2], grounded: true, retrievedCount: 3 },
+    });
+    expect(visibleSources(m).map((s) => s.index)).toEqual([2]);
+  });
+
+  test("没有 evaluation 的旧消息回退到正文解析", () => {
+    const m = assistant({ content: "见 [1] 与 [3]，代码 `[2]` 不算", sources });
+    expect(visibleSources(m).map((s) => s.index)).toEqual([1, 3]);
+  });
+
+  test("越界引用不产生来源", () => {
+    const m = assistant({
+      content: "见 [9]",
+      sources,
+      evaluation: { hitRate: null, topScore: 0.5, citedSources: [9], grounded: false, retrievedCount: 3 },
+    });
+    expect(visibleSources(m)).toEqual([]);
+  });
+
+  test("extractCitedNumbers 跳过行内代码与代码块", () => {
+    expect(extractCitedNumbers("```\n[1]\n```\n`[2]` 但 [3]")).toEqual([3]);
   });
 });

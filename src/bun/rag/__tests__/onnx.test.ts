@@ -3,7 +3,8 @@
  * 验证懒加载单例、CLS+normalize 参数、维度/条数校验、缺失文件报错。
  * 不触发任何下载、不加载 WASM、不污染生产索引。
  */
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
 import { createOnnxProvider, checkModelFiles } from "../embed/onnx";
@@ -117,6 +118,33 @@ describe("checkModelFiles 缺失提示", () => {
       expect(msg).not.toContain("切回 local");
     }
   });
+
+  test("checkModelFiles 识别三种权重布局并返回对应加载参数", () => {
+    const layouts: Array<{ file: string; expected: { subfolder: string; modelFileName: string; dtype: string } }> = [
+      { file: "onnx/model_quantized.onnx", expected: { subfolder: "onnx", modelFileName: "model", dtype: "q8" } },
+      { file: "model_qint8.onnx", expected: { subfolder: "", modelFileName: "model_qint8", dtype: "fp32" } },
+      { file: "onnx/model_qint8.onnx", expected: { subfolder: "onnx", modelFileName: "model_qint8", dtype: "fp32" } },
+    ];
+    for (const { file, expected } of layouts) {
+      const baseDir = mkdtempSync(path.join(tmpdir(), "rag-onnx-layout-"));
+      try {
+        const dir = path.join(baseDir, "Xenova/bge-small-zh-v1.5");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path.join(dir, "config.json"), "{}");
+        writeFileSync(path.join(dir, "tokenizer.json"), "{}");
+        const target = path.join(dir, file);
+        mkdirSync(path.dirname(target), { recursive: true });
+        writeFileSync(target, "weights");
+        const layout = checkModelFiles("Xenova/bge-small-zh-v1.5", baseDir);
+        expect(layout.subfolder).toBe(expected.subfolder);
+        expect(layout.modelFileName).toBe(expected.modelFileName);
+        expect(layout.dtype).toBe(expected.dtype as "q8" | "fp32");
+        expect(layout.descriptor).toBe(file);
+      } finally {
+        rmSync(baseDir, { recursive: true, force: true });
+      }
+    }
+  });
 });
 
 /** 真实模型回归：只在用户已放好模型时跑，CI/无模型环境自动跳过 */
@@ -124,6 +152,7 @@ const REAL_MODEL_DIR = projectPath("data/models/Xenova/bge-small-zh-v1.5");
 const hasRealModel =
   ["config.json", "tokenizer.json"].every((f) => existsSync(path.join(REAL_MODEL_DIR, f))) &&
   (existsSync(path.join(REAL_MODEL_DIR, "model_qint8.onnx")) ||
+    existsSync(path.join(REAL_MODEL_DIR, "onnx/model_qint8.onnx")) ||
     existsSync(path.join(REAL_MODEL_DIR, "onnx/model_quantized.onnx")));
 const realModelTest = hasRealModel ? test : test.skip;
 

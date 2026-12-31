@@ -90,8 +90,8 @@ export function createLlamaIndexPipeline(config: AppConfig, deps: PipelineDeps =
       const tracer = createTracer(onStep);
       const llm = createLLMProvider(config);
 
-      // 0) 意图路由：由 LLM 判断是否需要检索知识库
-      const route = await routeQuestion(question, llm, tracer);
+      // 0) 意图路由：由本地 ONNX laya 模型判断是否需要检索知识库
+      const route = await routeQuestion(question, tracer);
       if (route.decision === "direct") {
         const answer = await answerDirect(question, llm, onToken, tracer);
         console.log(`[llamaindex] 直接回答（无需检索）：${route.reason}`);
