@@ -2,6 +2,8 @@ import {
   isValidElement,
   type ReactNode,
   type RefObject,
+  useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -140,11 +142,25 @@ export default function MarkdownEditor({
     return () => observer.disconnect();
   }, [mode]);
 
-  function syncActive(el: HTMLTextAreaElement, value = content) {
+  // 以 textarea 当前 DOM 值为准：格式化后 select 事件可能先于 React 提交新 content
+  const syncActive = useCallback((el: HTMLTextAreaElement) => {
     setActiveRange(
-      activeLineRange(value, el.selectionStart, el.selectionEnd),
+      activeLineRange(el.value, el.selectionStart, el.selectionEnd),
     );
-  }
+  }, []);
+
+  // 工具栏格式化会用 setSelectionRange 恢复选区，此时不一定触发 React 的 onSelect；
+  // 监听原生 selectionchange 保证活动行始终跟随真实光标
+  useEffect(() => {
+    if (mode !== "edit") return;
+    const handleSelectionChange = () => {
+      const el = textareaRef?.current;
+      if (el && document.activeElement === el) syncActive(el);
+    };
+    document.addEventListener("selectionchange", handleSelectionChange);
+    return () =>
+      document.removeEventListener("selectionchange", handleSelectionChange);
+  }, [mode, syncActive, textareaRef]);
 
   if (mode === "edit") {
     return (
@@ -222,7 +238,7 @@ export default function MarkdownEditor({
           onChange={(e) => {
             const value = e.currentTarget.value;
             onChange(value);
-            syncActive(e.currentTarget, value);
+            syncActive(e.currentTarget);
             onSelectionChange?.(
               e.currentTarget.selectionStart,
               e.currentTarget.selectionEnd,

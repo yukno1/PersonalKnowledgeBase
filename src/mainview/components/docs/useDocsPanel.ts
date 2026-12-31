@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import type { DocDetail, DocMeta, DocsSyncMode } from "../../../shared/types";
 import { api } from "../../api";
 import type { MarkdownViewMode } from "../MarkdownEditor";
@@ -84,6 +91,9 @@ export function useDocsPanel({
   const dirtyRef = useRef(false);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingSelectionRef = useRef<{ start: number; end: number } | null>(
+    null,
+  );
   const [activeFormat, setActiveFormat] = useState<ActiveFormat>(EMPTY_FORMAT);
   // 暂存区按知识库持久化，像 Git index 一样记住待入库文件
   const [staged, setStaged] = useState<string[]>(() => readStaged(kb));
@@ -139,17 +149,23 @@ export function useDocsPanel({
     setActiveFormat(selectionFormat(draftRef.current, start, end));
   }, []);
 
+  // 在 React 提交新 value 之后、绘制之前恢复选区，避免 rAF 与受控更新竞态导致光标跳到末尾
+  useLayoutEffect(() => {
+    const pending = pendingSelectionRef.current;
+    if (!pending) return;
+    const target = textareaRef.current;
+    if (!target || target.value !== draft) return;
+    pendingSelectionRef.current = null;
+    target.focus();
+    target.setSelectionRange(pending.start, pending.end);
+  }, [draft]);
+
   /** 写入格式化结果并恢复选区，避免受控 textarea 更新后光标丢失 */
   function applySelectionEdit(next: MarkdownSelectionEdit) {
     if (next.content === draftRef.current) return;
+    pendingSelectionRef.current = { start: next.start, end: next.end };
     updateDraft(next.content);
     setActiveFormat(selectionFormat(next.content, next.start, next.end));
-    requestAnimationFrame(() => {
-      const target = textareaRef.current;
-      if (!target) return;
-      target.focus();
-      target.setSelectionRange(next.start, next.end);
-    });
   }
 
   function currentSelection() {

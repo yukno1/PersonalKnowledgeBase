@@ -11,6 +11,7 @@
 - Bun（后端与测试运行时，**必需**：`bun:sqlite`、`import.meta.dir`、`Bun.serve` 均为 Bun 专有）；TypeScript 7、React 19、Vite 8 + TailwindCSS 4、shadcn/ui（`radix-ui` + `lucide-react`）、Biome。
 - Electron 45 开发运行版：`src/electron/main.cjs` 为 CommonJS（`.cjs`），启动前探测 `127.0.0.1:3000`，无服务则 spawn Bun 后端子进程，退出时用 `taskkill /T /F` 清理；无 electron-builder 打包。
 - Windows 下 Electron 直接定位 `bun.exe`（避免 `bun.cmd` 经 `cmd.exe`/shell 触发 EACCES），不要改回 `shell: true`。
+- 桌面壳只使用 Electron，不引入其他桌面运行时或工具链。
 
 ## 常用命令
 

@@ -1,8 +1,7 @@
 /**
  * HTTP API：把 RAG pipeline 暴露给前端 UI。
  *
- * 现在通过 Bun.serve 跑在浏览器里；将来套 Electrobun 桌面壳时，
- * 渲染进程可改成通过 RPC 调用同一套 pipeline 方法，UI 组件无需改动。
+ * 通过 Bun.serve 提供 HTTP API，浏览器与 Electron 桌面壳共用同一套接口。
  *
  * 多知识库：data/kbs/<名称>/ 每个目录独立持有一份 Orama 索引与 docs/ Markdown，
  * 服务端按名称惰性缓存 { pipeline, docs }；请求统一通过 URL 编码的 ?kb= 指定库

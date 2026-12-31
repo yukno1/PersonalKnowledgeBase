@@ -1,6 +1,6 @@
 # RAG 与知识库学习项目 —— 实施方案
 
-> **实施状态（更新）**：阶段 2/3/5 已完成并跑通（RAG 核心 + 评估 + 27 个测试）。阶段 4（UI）已完成，交付为 **Web 应用**（Bun.serve HTTP API + React/Tailwind）。**阶段 1（桌面壳）已接入 Electron 开发运行版**：`src/electron/main.cjs` 启动 Bun 后端子进程并打开桌面窗口，RAG 核心与 UI 组件零改动，保留 `bun:sqlite` 学习路径；`bun run electron:dev` 启动。原 Electrobun 方案因本机 Windows 环境网络与安全中心拦截暂缓，未来可换回。本次不含 electron-builder 安装包。
+> **实施状态（更新）**：阶段 2/3/5 已完成并跑通（RAG 核心 + 评估 + 27 个测试）。阶段 4（UI）已完成，交付为 **Web 应用**（Bun.serve HTTP API + React/Tailwind）。**阶段 1（桌面壳）已接入 Electron 开发运行版**：`src/electron/main.cjs` 启动 Bun 后端子进程并打开桌面窗口，RAG 核心与 UI 组件零改动，保留 `bun:sqlite` 学习路径；`bun run electron:dev` 启动。桌面壳固定使用 Electron，不含 electron-builder 安装包。
 >
 > **UI 改造（最近）**：保留 Electron 原生标题栏（含最小化/最大化/关闭按钮），仅去掉 File/Edit/View/Window 默认菜单栏；侧边栏支持按钮折叠/展开；「设置」入口移到底部状态栏左侧；状态栏显示后端连接状态与文档/片段/维度统计（复用 `/api/stats`）。窗口拖动与按钮由系统标题栏提供，无需 preload/IPC。
 >
@@ -26,7 +26,7 @@
 |---|---|---|
 | 学习定位 | 原理优先，手写核心环节；默认 LlamaIndex 编排，`handwritten` 可回退 | 理解 RAG 本质；手写 RRF/prompt/评估与 `bun:sqlite` 学习目标完整保留 |
 | 技术栈 | TypeScript + Bun | 用户指定 |
-| 桌面壳 | Electrobun（Bun 主进程 + 系统 WebView） | 标准 Electron 运行时是 Node.js，与 TS+Bun 冲突；Electrobun 真正 TS+Bun 全栈，包体 ~30MB，官方有 React+Tailwind 模板 |
+| 桌面壳 | Electron（Node.js 主进程 + Bun 后端子进程） | Electron 成熟度与 Windows 兼容性更好；后端保留 Bun 运行时以使用 `bun:sqlite`，桌面与浏览器共用同一套 HTTP API |
 | UI | React + TailwindCSS | 生态成熟，官方模板支持 |
 | 模型接入 | 云端 API + 本地 Ollama 可切换 | 统一 provider 接口抽象 |
 | 向量库 | Orama（当前实现） | 纯 TS 源码可读、无 native 绑定/Docker/Bun 扩展加载坑，桌面打包最省事；学习项目语料量小完全够用 |
@@ -52,7 +52,6 @@
 ```
 dailyapp/
 ├── package.json, bun.lock, tsconfig.json
-├── electrobun.config.ts              # Electrobun 配置
 ├── README.md
 ├── data/                             # 本地数据（gitignore）
 │   ├── kb.orama                       # Orama 持久化索引
@@ -115,9 +114,9 @@ interface VectorStore {
 ## 实施步骤
 
 ### 阶段 1：脚手架 + 桌面壳
-1. `bun init` 初始化项目，安装 Electrobun、React、TailwindCSS、cheerio、Orama。
-2. 按 Electrobun 官方模板建 `electrobun.config.ts`、`src/bun/index.ts`、`src/mainview/`，跑通 "hello world" 桌面窗口。
-3. 建立主进程 ↔ 渲染进程的 RPC 通道（Typed RPC），定义 `src/shared/types.ts` 协议。
+1. `bun init` 初始化项目，安装 Electron、React、TailwindCSS、cheerio、Orama。
+2. 建 `src/electron/main.cjs`、`src/bun/server.ts`、`src/mainview/`，由 Electron 主进程拉起 Bun 后端并打开桌面窗口。
+3. 定义 `src/shared/types.ts` 协议，前端通过同源 HTTP API 与后端通信。
 
 ### 阶段 2：RAG 核心链路（手写，最重要）
 4. `src/bun/rag/types.ts`：定义 Document、Chunk、StoredChunk、SearchHit、RetrievedResult、AnswerWithSources 及 **VectorStore 接口**。

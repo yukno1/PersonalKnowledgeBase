@@ -184,14 +184,9 @@ data/models/Xenova/bge-small-zh-v1.5/
 
 ## Web UI 与桌面壳（Electron）
 
-**当前桌面方案：Electron（开发运行版）**。原计划用 Electrobun 2.x（Bun 主进程 + 系统 WebView），实测在 Windows 上遇到两处环境阻塞：
+桌面方案固定为 **Electron（开发运行版）**：`src/electron/main.cjs` 是 Electron 主进程，启动时先探测 `http://127.0.0.1:3000` 是否已有服务；没有就用 `spawn` 拉起 `src/bun/server.ts`（Bun 子进程），就绪后打开 `BrowserWindow` 加载该地址；关闭窗口时自动 kill 子进程释放端口。
 
-1. Hutch 安装器的 tar 路径 bug（已修复：让系统 `tar.exe` 优先于 Git Bash 的 GNU tar）。
-2. bun 工具链下载失败（`HttpConnectionClosing`）+ 安全中心拦截安装进程（不可绕过）。
-
-因此桌面端**暂时改用 Electron**：`src/electron/main.cjs` 是 Electron 主进程，启动时先探测 `http://127.0.0.1:3000` 是否已有服务；没有就用 `spawn` 拉起 `src/bun/server.ts`（Bun 子进程），就绪后打开 `BrowserWindow` 加载该地址；关闭窗口时自动 kill 子进程释放端口。
-
-**为什么后端仍用 Bun 子进程**：`bun:sqlite` 是 Bun 专有 API，是你未来手写简易向量库的核心学习目标；若把后端迁到 Node 运行时则无法使用。此方案下 RAG 核心与前端组件**零改动**，桌面与浏览器共用同一套 HTTP API 和 UI，行为完全一致，将来环境允许时也可随时换回 Electrobun。
+**为什么后端仍用 Bun 子进程**：`bun:sqlite` 是 Bun 专有 API，是你未来手写简易向量库的核心学习目标；若把后端迁到 Node 运行时则无法使用。此方案下 RAG 核心与前端组件**零改动**，桌面与浏览器共用同一套 HTTP API 和 UI，行为完全一致。
 
 > 前提：本机需安装 Bun（backend 由它承载），且首次 `bun add -d electron` 需下载 Electron 二进制（国内可用 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 加速）。
 > 本次仅做开发运行，未引入 electron-builder 打包；如需交付安装包再单独配置。
