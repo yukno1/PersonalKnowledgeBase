@@ -308,18 +308,6 @@ export default function KnowledgeBase({
           setNbDeleteError(null);
           setNbDeleteOpen(true);
         }}
-        onJumpKbs={() =>
-          onNavigate({ level: "kbs", kb, notebook: null })
-        }
-        onJumpDocs={() => {
-          if (level === "docs") return;
-          const target = notebook ?? notebooks[0]?.name ?? null;
-          onNavigate(
-            target
-              ? { level: "docs", kb, notebook: target }
-              : { level: "notebooks", kb, notebook: null },
-          );
-        }}
         docsSidebar={<DocsSidebar {...docs.sidebar} />}
       />
 

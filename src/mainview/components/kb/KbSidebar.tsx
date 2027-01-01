@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Database,
   EllipsisVertical,
-  FileText,
   Folder,
   Pencil,
   Plus,
@@ -55,8 +54,6 @@ export default function KbSidebar({
   onNotebookCreate,
   onNotebookRename,
   onNotebookDelete,
-  onJumpKbs,
-  onJumpDocs,
   docsSidebar,
 }: {
   kbs: KnowledgeBaseInfo[];
@@ -76,8 +73,6 @@ export default function KbSidebar({
   onNotebookCreate: () => void;
   onNotebookRename: (name: string) => void;
   onNotebookDelete: (name: string) => void;
-  onJumpKbs: () => void;
-  onJumpDocs: () => void;
   docsSidebar: ReactNode;
 }) {
   const title =
@@ -207,7 +202,7 @@ export default function KbSidebar({
   }
 
   return (
-    <div className="relative w-60 shrink-0 bg-[var(--sidebar-bg)] border-r border-border flex flex-col">
+    <div className="w-60 shrink-0 bg-[var(--sidebar-bg)] border-r border-border flex flex-col">
       <div className="h-11 shrink-0 px-1.5 flex items-center gap-0.5">
         <Tooltip>
           <TooltipTrigger asChild>
@@ -283,47 +278,6 @@ export default function KbSidebar({
       ) : (
         <div className="flex-1 min-h-0">{docsSidebar}</div>
       )}
-
-      {/* 贴着侧边栏右缘的纵向书签条：左侧无边框与侧边栏连成一体，选中项更宽更亮 */}
-      <div className="absolute left-full top-3 z-20 flex flex-col items-start">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-label="知识库"
-              onClick={onJumpKbs}
-              className={cn(
-                "-ml-px h-9 flex items-center justify-center rounded-r-[7px] border-y border-r border-l-0 border-border transition-colors",
-                level !== "docs"
-                  ? "w-8 bg-[var(--sidebar-bg)] text-foreground"
-                  : "w-6 bg-muted text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-              )}
-            >
-              <Database className="size-4" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right">知识库</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-label="文档"
-              disabled={!kb}
-              onClick={onJumpDocs}
-              className={cn(
-                "-ml-px -mt-px h-9 flex items-center justify-center rounded-r-[7px] border-y border-r border-l-0 border-border transition-colors",
-                level === "docs"
-                  ? "w-8 bg-[var(--sidebar-bg)] text-foreground"
-                  : "w-6 bg-muted text-muted-foreground hover:bg-muted/60 hover:text-foreground disabled:opacity-50",
-              )}
-            >
-              <FileText className="size-4" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right">文档</TooltipContent>
-        </Tooltip>
-      </div>
     </div>
   );
 }
