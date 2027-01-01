@@ -56,18 +56,28 @@ export type DocStatus = {
 /** 文档列表与编辑器的状态与操作，供统一侧边栏与主区域复用 */
 export function useDocsPanel({
   kb,
+  notebook,
   refreshKey,
   onChanged,
   onStatusChange,
   onOpenDoc,
 }: {
   kb: string;
+  /** 当前所在笔记本；仅文档层级传入，用于限定侧边栏与本层选中文档 */
+  notebook: string | null;
   refreshKey: number;
   onChanged: () => void;
   onStatusChange?: (status: DocStatus) => void;
   onOpenDoc?: () => void;
 }) {
   const [list, setList] = useState<DocMeta[]>([]);
+  const listRef = useRef<DocMeta[]>([]);
+  const notebookRef = useRef(notebook);
+  notebookRef.current = notebook;
+  function updateList(items: DocMeta[]) {
+    listRef.current = items;
+    setList(items);
+  }
   const [selected, setSelected] = useState<string | null>(null);
   const selectedRef = useRef<string | null>(null);
   const [detail, setDetail] = useState<DocDetail | null>(null);
@@ -131,6 +141,18 @@ export function useDocsPanel({
   function choose(name: string | null) {
     selectedRef.current = name;
     setSelected(name);
+  }
+
+  function clearDetail() {
+    detailRef.current = null;
+    setDetail(null);
+    draftRef.current = "";
+    setDraft("");
+    titleRef.current = "";
+    setTitleDraft("");
+    setActiveFormat(EMPTY_FORMAT);
+    markCleanNow();
+    choose(null);
   }
 
   function updateDraft(value: string) {
@@ -199,14 +221,17 @@ export function useDocsPanel({
 
   async function loadList(keepSelection = true) {
     const items = await api.docs(kb);
-    setList(items);
+    updateList(items);
     setStaged((prev) => reconcileStaged(prev, items));
     if (
       !keepSelection ||
       !selectedRef.current ||
       !items.some((d) => d.name === selectedRef.current)
     ) {
-      choose(items[0]?.name ?? null);
+      const pool = notebookRef.current
+        ? items.filter((d) => d.folder === notebookRef.current)
+        : items;
+      choose(pool[0]?.name ?? null);
     }
     return items;
   }
@@ -220,11 +245,14 @@ export function useDocsPanel({
     loadList()
       .then((items) => {
         if (detailRef.current) return;
+        const pool = notebookRef.current
+          ? items.filter((d) => d.folder === notebookRef.current)
+          : items;
         const target =
           selectedRef.current &&
-          items.some((d) => d.name === selectedRef.current)
+          pool.some((d) => d.name === selectedRef.current)
             ? selectedRef.current
-            : items[0]?.name;
+            : pool[0]?.name;
         if (target) return loadDetail(target);
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
@@ -285,6 +313,37 @@ export function useDocsPanel({
 
   const flushSaveRef = useRef(flushSave);
   flushSaveRef.current = flushSave;
+
+  // 切换笔记本时校正当前选中项：优先保留该笔记本内已选文档，否则打开其中第一篇；空笔记本清空编辑区
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 仅在 notebook 变化时触发，避免列表刷新重置编辑态
+  useEffect(() => {
+    if (!notebook) return;
+    const current = detailRef.current;
+    if (current && current.folder === notebook) return;
+    const inNotebook = listRef.current.filter((d) => d.folder === notebook);
+    if (inNotebook.length === 0) {
+      if (!current) return;
+      void flushSaveRef
+        .current()
+        .then(() => {
+          if (notebookRef.current !== notebook) return;
+          clearDetail();
+        })
+        .catch(() => {});
+      return;
+    }
+    const target = inNotebook[0]!.name;
+    void (async () => {
+      await flushSaveRef.current();
+      if (notebookRef.current !== notebook) return;
+      try {
+        await loadDetail(target);
+        onOpenDoc?.();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+  }, [notebook]);
 
   useEffect(() => {
     const onBeforeUnload = () => {
@@ -368,7 +427,7 @@ export function useDocsPanel({
       }
       // 以服务端最新状态为准，避免暂存已同步或已删除的文件
       const latest = await api.docs(kb);
-      setList(latest);
+      updateList(latest);
       const targets = reconcileStaged(staged, latest);
       setStaged(targets);
       let chunks = 0;
@@ -402,7 +461,11 @@ export function useDocsPanel({
     beginOperation();
     setError(null);
     try {
-      const created = await api.createDoc(undefined, kb);
+      const created = await api.createDoc(
+        undefined,
+        kb,
+        notebookRef.current ?? undefined,
+      );
       await loadList(false);
       choose(created.name);
       detailRef.current = created;
@@ -448,7 +511,10 @@ export function useDocsPanel({
       }
       setNotice("已删除");
       const items = await loadList(false);
-      if (!detailRef.current && items[0]) await loadDetail(items[0].name);
+      const pool = notebookRef.current
+        ? items.filter((d) => d.folder === notebookRef.current)
+        : items;
+      if (!detailRef.current && pool[0]) await loadDetail(pool[0].name);
       onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -507,8 +573,12 @@ export function useDocsPanel({
         d.name.toLowerCase().includes(keyword)
       );
     });
-  const notes = ordered.filter((d) => d.folder === "笔记");
-  const materials = ordered.filter((d) => d.folder === "资料");
+  const scopedList = notebook
+    ? list.filter((d) => d.folder === notebook)
+    : list;
+  const visibleOrdered = notebook
+    ? ordered.filter((d) => d.folder === notebook)
+    : ordered;
 
   // 抓取落盘的正文以 `# 标题` 开头，预览时标题单独展示，避免重复
   const previewBody =
@@ -554,10 +624,8 @@ export function useDocsPanel({
       handleCreate: () => void handleCreate(),
       filter,
       setFilter,
-      ordered,
-      list,
-      notes,
-      materials,
+      ordered: visibleOrdered,
+      list: scopedList,
       query,
       setQuery,
       handleSelect,

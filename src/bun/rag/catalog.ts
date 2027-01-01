@@ -19,6 +19,7 @@ import {
   DocsError,
   docFolderOf,
   listDocFiles,
+  listNotebooks,
   parseDoc,
   resolveSafe,
 } from "./docs";
@@ -27,7 +28,15 @@ import type { DocDetail, DocMeta, StoreStats } from "./types";
 
 const ROOT_SCOPE = "__root__";
 const SCHEMA_VERSION = "1";
-const DOC_DIRS: readonly string[] = [".", "docs", "docs/笔记", "docs/资料"];
+
+/** 需要监控 mtime 的文档目录：知识库根、docs 与每个笔记本子目录 */
+function docDirRels(docsDir: string): string[] {
+  return [
+    ".",
+    "docs",
+    ...listNotebooks(docsDir).map((name) => `docs/${name}`),
+  ];
+}
 
 interface DocRow {
   name: string;
@@ -75,6 +84,8 @@ export interface Catalog {
   syncDocFile(kb: string, name: string): DocDetail;
   /** 写穿：移除单个文档元数据 */
   removeDocFile(kb: string, name: string): void;
+  /** 写穿：重新扫描某知识库 docs 目录（笔记本新建/重命名/删除后调用） */
+  resyncDocs(kb: string): void;
   /** 从 SQLite 读取索引统计 */
   stats(kb: string): StoreStats | null;
   /** 从 SQLite 读取已入库文档 ID 集合 */
@@ -222,7 +233,9 @@ export function createCatalog(options: CatalogOptions = {}): Catalog {
   /** 记录文档目录 mtime（不触碰 kb.orama，避免掩盖外部索引变更） */
   function recordDocDirs(name: string): void {
     const p = manager.paths(name);
-    for (const rel of DOC_DIRS) recordDir(name, rel, path.join(p.root, rel));
+    for (const rel of docDirRels(p.docsDir)) {
+      recordDir(name, rel, path.join(p.root, rel));
+    }
     recordDir(ROOT_SCOPE, ".", rootAbs);
   }
 
@@ -400,7 +413,7 @@ export function createCatalog(options: CatalogOptions = {}): Catalog {
 
       for (const { name } of stmts.listKbs.all()) {
         const p = manager.paths(name);
-        const docsChanged = DOC_DIRS.some(
+        const docsChanged = docDirRels(p.docsDir).some(
           (rel) => mtimeOf(path.join(p.root, rel)) !== storedMtime(name, rel),
         );
         if (docsChanged) {
@@ -463,6 +476,10 @@ export function createCatalog(options: CatalogOptions = {}): Catalog {
         recordDocDirs(kb);
       });
       tx();
+    },
+
+    resyncDocs(kb) {
+      syncDocs(kb);
     },
 
     stats(kb) {

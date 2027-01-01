@@ -12,6 +12,7 @@ import type {
   DocDetail,
   DocMeta,
   KnowledgeBaseInfo,
+  NotebookInfo,
   StoreStats,
   TraceStep,
 } from "../shared/types";
@@ -136,13 +137,30 @@ export const api = {
       method: "DELETE",
     }, kb),
   rebuild: (kb?: string) => request<{ ok: boolean }>("/api/rebuild", { method: "POST" }, kb),
+  notebooks: (kb?: string) => request<NotebookInfo[]>("/api/notebooks", undefined, kb),
+  createNotebook: (name: string, kb?: string) =>
+    request<{ name: string }>("/api/notebooks", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }, kb),
+  renameNotebook: (from: string, to: string, kb?: string) =>
+    request<{ name: string }>("/api/notebooks/rename", {
+      method: "POST",
+      body: JSON.stringify({ from, to }),
+    }, kb),
+  deleteNotebook: (name: string, kb?: string) =>
+    request<{ ok: boolean }>(`/api/notebooks/${encodeURIComponent(name)}`, { method: "DELETE" }, kb),
   docs: (kb?: string) => request<DocMeta[]>("/api/docs", undefined, kb),
   doc: (name: string, kb?: string) =>
     request<DocDetail>(`/api/docs/${encodeURIComponent(name)}`, undefined, kb),
-  createDoc: (title?: string, kb?: string) =>
+  createDoc: (title?: string, kb?: string, folder?: string) =>
     request<DocDetail>("/api/docs", {
       method: "POST",
-      body: JSON.stringify({ title, content: "" }),
+      body: JSON.stringify({
+        title,
+        content: "",
+        ...(folder !== undefined ? { folder } : {}),
+      }),
     }, kb),
   saveDoc: (name: string, content: string, title?: string, kb?: string) =>
     request<DocDetail>(`/api/docs/${encodeURIComponent(name)}`, {

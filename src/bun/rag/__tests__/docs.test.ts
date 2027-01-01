@@ -123,6 +123,47 @@ describe("docs 存储", () => {
     expect((await store.read(saved.name, indexed)).synced).toBe(true);
   });
 
+  test("笔记本：新建/重命名/删除与自定义笔记本写入", async () => {
+    const store = createDocsStore({ dir: docsDir });
+    expect(await store.createNotebook("  Java 基础 ")).toBe("Java 基础");
+    expect(await store.createNotebook("资料")).toBe("资料");
+    expect(await store.listNotebooks()).toEqual(["资料", "Java 基础"]);
+    await expect(store.createNotebook("java 基础")).rejects.toMatchObject({
+      code: "NOTEBOOK_EXISTS",
+    });
+    await expect(store.createNotebook("a/b")).rejects.toMatchObject({
+      code: "INVALID_NOTEBOOK_NAME",
+    });
+
+    const doc = await store.write({
+      folder: "Java 基础",
+      title: "集合",
+      content: "正文",
+    });
+    expect(doc.name).toBe("Java 基础/集合.md");
+    expect(doc.folder).toBe("Java 基础");
+    await expect(store.deleteNotebook("Java 基础")).rejects.toMatchObject({
+      code: "NOTEBOOK_NOT_EMPTY",
+    });
+
+    expect(await store.renameNotebook("Java 基础", "Java 进阶")).toBe(
+      "Java 进阶",
+    );
+    const renamed = (await store.list()).find((d) => d.id === doc.id);
+    expect(renamed?.name).toBe("Java 进阶/集合.md");
+    expect(renamed?.folder).toBe("Java 进阶");
+    await expect(store.read("Java 基础/集合.md")).rejects.toMatchObject({
+      code: "DOC_NOT_FOUND",
+    });
+
+    await store.delete("Java 进阶/集合.md");
+    await store.deleteNotebook("Java 进阶");
+    expect(await store.listNotebooks()).not.toContain("Java 进阶");
+    await expect(store.deleteNotebook("不存在")).rejects.toMatchObject({
+      code: "NOTEBOOK_NOT_FOUND",
+    });
+  });
+
   test("拒绝路径穿越与非法文件名", async () => {
     const store = createDocsStore({ dir: docsDir });
     for (const bad of [

@@ -28,7 +28,12 @@ import {
   DialogTitle,
 } from "@/mainview/components/ui/dialog";
 import { Input } from "@/mainview/components/ui/input";
-import type { Chunk, KnowledgeBaseInfo, StoreStats } from "../../shared/types";
+import type {
+  Chunk,
+  KnowledgeBaseInfo,
+  NotebookInfo,
+  StoreStats,
+} from "../../shared/types";
 import { api } from "../api";
 import DocsBody from "./docs/DocsBody";
 import DocsDialogs from "./docs/DocsDialogs";
@@ -36,14 +41,22 @@ import DocsIngestPanel from "./docs/DocsIngestPanel";
 import DocsSidebar from "./docs/DocsSidebar";
 import DocsToolbar from "./docs/DocsToolbar";
 import { type DocStatus, useDocsPanel } from "./docs/useDocsPanel";
-import KbSidebar, { type KbView } from "./kb/KbSidebar";
+import KbSidebar, {
+  type KbLevel,
+  type KbLocation,
+} from "./kb/KbSidebar";
 
 export default function KnowledgeBase({
   kbs,
   kb,
   onKbChange,
-  view,
-  onViewChange,
+  level,
+  notebook,
+  canBack,
+  canForward,
+  onBack,
+  onForward,
+  onNavigate,
   refreshKey,
   onChanged,
   onKbCreated,
@@ -54,8 +67,13 @@ export default function KnowledgeBase({
   kbs: KnowledgeBaseInfo[];
   kb: string;
   onKbChange: (name: string) => void;
-  view: KbView;
-  onViewChange: (view: KbView) => void;
+  level: KbLevel;
+  notebook: string | null;
+  canBack: boolean;
+  canForward: boolean;
+  onBack: () => void;
+  onForward: () => void;
+  onNavigate: (location: KbLocation) => void;
   refreshKey: number;
   onChanged: () => void;
   onKbCreated: (name: string) => Promise<void>;
@@ -79,14 +97,42 @@ export default function KnowledgeBase({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [notebooks, setNotebooks] = useState<NotebookInfo[]>([]);
+  const [nbCreateOpen, setNbCreateOpen] = useState(false);
+  const [nbCreateName, setNbCreateName] = useState("");
+  const [nbCreateError, setNbCreateError] = useState<string | null>(null);
+  const [nbCreating, setNbCreating] = useState(false);
+  const [nbAction, setNbAction] = useState("");
+  const [nbRenameOpen, setNbRenameOpen] = useState(false);
+  const [nbRenameName, setNbRenameName] = useState("");
+  const [nbRenameError, setNbRenameError] = useState<string | null>(null);
+  const [nbRenaming, setNbRenaming] = useState(false);
+  const [nbDeleteOpen, setNbDeleteOpen] = useState(false);
+  const [nbDeleting, setNbDeleting] = useState(false);
+  const [nbDeleteError, setNbDeleteError] = useState<string | null>(null);
 
   const docs = useDocsPanel({
     kb,
+    notebook: level === "docs" ? notebook : null,
     refreshKey,
     onChanged,
     onStatusChange: onDocStatusChange,
-    onOpenDoc: () => onViewChange("docs"),
   });
+
+  async function fetchNotebooks() {
+    if (!kb) {
+      setNotebooks([]);
+      return;
+    }
+    setNotebooks(await api.notebooks(kb));
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey 用于触发笔记本列表重新拉取
+  useEffect(() => {
+    fetchNotebooks().catch((e) =>
+      setError(e instanceof Error ? e.message : String(e)),
+    );
+  }, [refreshKey, kb]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey 用于触发统计与片段列表重新拉取
   useEffect(() => {
@@ -121,7 +167,7 @@ export default function KnowledgeBase({
       setCreateName("");
       onKbChange(created.name);
       await onKbCreated(created.name);
-      onViewChange("overview");
+      onNavigate({ level: "notebooks", kb: created.name, notebook: null });
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -151,11 +197,64 @@ export default function KnowledgeBase({
       await api.deleteKb(actionKb);
       setDeleteOpen(false);
       await onKbDeleted(actionKb);
-      onViewChange("overview");
+      onNavigate({ level: "kbs", kb: "", notebook: null });
     } catch (e) {
       setDeleteError(e instanceof Error ? e.message : String(e));
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function handleNotebookCreate() {
+    setNbCreating(true);
+    setNbCreateError(null);
+    try {
+      const created = await api.createNotebook(nbCreateName, kb);
+      setNbCreateOpen(false);
+      setNbCreateName("");
+      await fetchNotebooks();
+      onNavigate({ level: "docs", kb, notebook: created.name });
+    } catch (e) {
+      setNbCreateError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setNbCreating(false);
+    }
+  }
+
+  async function handleNotebookRename() {
+    setNbRenaming(true);
+    setNbRenameError(null);
+    try {
+      const renamed = await api.renameNotebook(nbAction, nbRenameName, kb);
+      setNbRenameOpen(false);
+      setNbRenameName("");
+      await fetchNotebooks();
+      if (notebook === nbAction) {
+        onNavigate({ level: "docs", kb, notebook: renamed.name });
+      }
+      onChanged();
+    } catch (e) {
+      setNbRenameError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setNbRenaming(false);
+    }
+  }
+
+  async function handleNotebookDelete() {
+    setNbDeleting(true);
+    setNbDeleteError(null);
+    try {
+      await api.deleteNotebook(nbAction, kb);
+      setNbDeleteOpen(false);
+      await fetchNotebooks();
+      if (notebook === nbAction) {
+        onNavigate({ level: "notebooks", kb, notebook: null });
+      }
+      onChanged();
+    } catch (e) {
+      setNbDeleteError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setNbDeleting(false);
     }
   }
 
@@ -164,12 +263,16 @@ export default function KnowledgeBase({
       <KbSidebar
         kbs={kbs}
         kb={kb}
-        onKbSelect={(name) => {
-          onKbChange(name);
-          onViewChange("overview");
-        }}
-        view={view}
-        onViewChange={onViewChange}
+        level={level}
+        notebook={notebook}
+        notebooks={notebooks}
+        canBack={canBack}
+        canForward={canForward}
+        onBack={onBack}
+        onForward={onForward}
+        onKbSelect={(name) =>
+          onNavigate({ level: "notebooks", kb: name, notebook: null })
+        }
         onKbCreate={() => {
           setCreateName("");
           setCreateError(null);
@@ -186,11 +289,42 @@ export default function KnowledgeBase({
           setDeleteError(null);
           setDeleteOpen(true);
         }}
+        onNotebookSelect={(name) =>
+          onNavigate({ level: "docs", kb, notebook: name })
+        }
+        onNotebookCreate={() => {
+          setNbCreateName("");
+          setNbCreateError(null);
+          setNbCreateOpen(true);
+        }}
+        onNotebookRename={(name) => {
+          setNbAction(name);
+          setNbRenameName(name);
+          setNbRenameError(null);
+          setNbRenameOpen(true);
+        }}
+        onNotebookDelete={(name) => {
+          setNbAction(name);
+          setNbDeleteError(null);
+          setNbDeleteOpen(true);
+        }}
+        onJumpKbs={() =>
+          onNavigate({ level: "kbs", kb, notebook: null })
+        }
+        onJumpDocs={() => {
+          if (level === "docs") return;
+          const target = notebook ?? notebooks[0]?.name ?? null;
+          onNavigate(
+            target
+              ? { level: "docs", kb, notebook: target }
+              : { level: "notebooks", kb, notebook: null },
+          );
+        }}
         docsSidebar={<DocsSidebar {...docs.sidebar} />}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        {view === "docs" ? (
+        {level === "docs" ? (
           <div className="flex-1 min-h-0 flex">
             <div className="flex-1 min-w-0 flex flex-col">
               <DocsToolbar
@@ -438,6 +572,106 @@ export default function KnowledgeBase({
               onClick={() => void handleRebuild()}
             >
               清空索引
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <Dialog open={nbCreateOpen} onOpenChange={setNbCreateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>新建笔记本</DialogTitle>
+            <DialogDescription>
+              名称即文件夹名，将在 data/kbs/{kb}/docs/ 下创建笔记本目录，用于归类笔记。
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            value={nbCreateName}
+            onChange={(e) => setNbCreateName(e.target.value)}
+            onKeyDown={(e) =>
+              e.key === "Enter" && !nbCreating && void handleNotebookCreate()
+            }
+            placeholder="例如：Java 基础"
+            maxLength={64}
+          />
+          {nbCreateError && (
+            <Alert variant="destructive">
+              <AlertDescription>{nbCreateError}</AlertDescription>
+            </Alert>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setNbCreateOpen(false)}>
+              取消
+            </Button>
+            <Button
+              disabled={nbCreating || !nbCreateName.trim()}
+              onClick={() => void handleNotebookCreate()}
+            >
+              {nbCreating ? "创建中…" : "创建"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={nbRenameOpen} onOpenChange={setNbRenameOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>重命名笔记本</DialogTitle>
+            <DialogDescription>
+              将磁盘文件夹 docs/{nbAction} 改名为新名称，其中笔记一并保留。
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            value={nbRenameName}
+            onChange={(e) => setNbRenameName(e.target.value)}
+            onKeyDown={(e) =>
+              e.key === "Enter" && !nbRenaming && void handleNotebookRename()
+            }
+            maxLength={64}
+          />
+          {nbRenameError && (
+            <Alert variant="destructive">
+              <AlertDescription>{nbRenameError}</AlertDescription>
+            </Alert>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setNbRenameOpen(false)}>
+              取消
+            </Button>
+            <Button
+              disabled={nbRenaming || !nbRenameName.trim()}
+              onClick={() => void handleNotebookRename()}
+            >
+              {nbRenaming ? "保存中…" : "保存"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={nbDeleteOpen} onOpenChange={setNbDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除笔记本「{nbAction}」？</AlertDialogTitle>
+            <AlertDialogDescription>
+              仅空笔记本可直接删除；如果其中还有笔记，请先清空后再试。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {nbDeleteError && (
+            <Alert variant="destructive">
+              <AlertDescription>{nbDeleteError}</AlertDescription>
+            </Alert>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={nbDeleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleNotebookDelete();
+              }}
+            >
+              {nbDeleting ? "删除中…" : "删除笔记本"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

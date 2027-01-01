@@ -33,8 +33,6 @@ type DocsSidebarProps = {
   setFilter: (filter: "all" | "unsynced") => void;
   ordered: DocMeta[];
   list: DocMeta[];
-  notes: DocMeta[];
-  materials: DocMeta[];
   query: string;
   setQuery: (query: string) => void;
   handleSelect: (name: string) => Promise<void>;
@@ -50,8 +48,6 @@ export default function DocsSidebar({
   setFilter,
   ordered,
   list,
-  notes,
-  materials,
   query,
   setQuery,
   handleSelect,
@@ -133,11 +129,6 @@ export default function DocsSidebar({
     );
   }
 
-  const groups = [
-    { label: "笔记", items: notes },
-    { label: "资料", items: materials },
-  ];
-
   return (
     <div className="h-full flex flex-col">
       <div className="h-11 shrink-0 px-2.5 flex items-center justify-between gap-2">
@@ -194,26 +185,15 @@ export default function DocsSidebar({
       </div>
 
       <ScrollArea className="flex-1 min-h-0">
-        <div className="px-2 pb-4 space-y-3">
+        <div className="px-2 pb-4 space-y-1">
           {ordered.length === 0 && (
             <p className="text-xs text-muted-foreground px-2 py-4">
               {list.length === 0
-                ? "暂无笔记，可抓取网页或点「＋」新建。"
+                ? "该笔记本暂无笔记，可点「＋」新建或抓取网页。"
                 : "没有匹配的笔记。"}
             </p>
           )}
-          {groups.map((group) => (
-            <div key={group.label}>
-              <div className="text-[11px] font-medium text-muted-foreground px-2 pb-1.5">
-                {group.label} {group.items.length}
-              </div>
-              {group.items.length > 0 && (
-                <div className="space-y-1">
-                  {group.items.map(renderDocItem)}
-                </div>
-              )}
-            </div>
-          ))}
+          {ordered.map(renderDocItem)}
         </div>
       </ScrollArea>
     </div>

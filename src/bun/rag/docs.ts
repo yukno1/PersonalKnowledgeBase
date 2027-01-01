@@ -14,6 +14,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -22,16 +23,85 @@ import path from "node:path";
 import { DEFAULT_KB_PATHS } from "./kb";
 import type { DocDetail, DocFolder, DocMeta, Document } from "./types";
 
-const DOC_FOLDERS: readonly DocFolder[] = ["笔记", "资料"];
+/** 默认笔记本：用户笔记与网页抓取各自有固定默认目录，同时允许任意自定义笔记本 */
+const DEFAULT_NOTEBOOKS: readonly string[] = ["笔记", "资料"];
+
+export type DocsErrorCode =
+  | "INVALID_DOC_NAME"
+  | "DOC_NOT_FOUND"
+  | "INVALID_NOTEBOOK_NAME"
+  | "NOTEBOOK_NOT_FOUND"
+  | "NOTEBOOK_EXISTS"
+  | "NOTEBOOK_NOT_EMPTY";
 
 export class DocsError extends Error {
   constructor(
-    public readonly code: "INVALID_DOC_NAME" | "DOC_NOT_FOUND",
+    public readonly code: DocsErrorCode,
     message: string,
   ) {
     super(message);
     this.name = "DocsError";
   }
+}
+
+const ILLEGAL_NOTEBOOK_CHARS = /[\\/:*?"<>|]/;
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/** 校验笔记本名称（即 docs/ 下的子文件夹名），返回去首尾空白后的合法名称 */
+export function validateNotebookName(raw: unknown): string {
+  if (typeof raw !== "string")
+    throw new DocsError("INVALID_NOTEBOOK_NAME", "笔记本名称必须为文本");
+  const name = raw.trim();
+  if (!name || name === "." || name === ".." || name.length > 64) {
+    throw new DocsError(
+      "INVALID_NOTEBOOK_NAME",
+      "笔记本名称需为 1~64 个字符，且不能为 . 或 ..",
+    );
+  }
+  const hasControlChar = [...name].some((ch) => ch.charCodeAt(0) < 32);
+  if (
+    hasControlChar ||
+    ILLEGAL_NOTEBOOK_CHARS.test(name) ||
+    /^[. ]|[. ]$/.test(name)
+  ) {
+    throw new DocsError(
+      "INVALID_NOTEBOOK_NAME",
+      '笔记本名称不能包含控制字符或 \\ / : * ? " < > |，也不能以空格或点开头/结尾',
+    );
+  }
+  const stem = name.split(".")[0] ?? "";
+  if (WINDOWS_RESERVED.test(stem)) {
+    throw new DocsError(
+      "INVALID_NOTEBOOK_NAME",
+      "笔记本名称不能使用系统保留名称（CON、PRN、AUX、NUL、COM1~9、LPT1~9）",
+    );
+  }
+  return name;
+}
+
+function isValidNotebookName(raw: string): boolean {
+  try {
+    validateNotebookName(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 列出 docs/ 下的合法笔记本文件夹（默认笔记本排在最前，其余按中文排序） */
+export function listNotebooks(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const names = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && isValidNotebookName(entry.name))
+    .map((entry) => entry.name);
+  return names.sort((a, b) => {
+    const ai = DEFAULT_NOTEBOOKS.indexOf(a);
+    const bi = DEFAULT_NOTEBOOKS.indexOf(b);
+    if (ai !== -1 || bi !== -1) {
+      return (ai === -1 ? Number.MAX_SAFE_INTEGER : ai) - (bi === -1 ? Number.MAX_SAFE_INTEGER : bi);
+    }
+    return a.localeCompare(b, "zh-CN");
+  });
 }
 
 export interface DocsStoreOptions {
@@ -57,6 +127,14 @@ export interface WriteDocInput {
 export interface DocsStore {
   readonly dir: string;
   list(indexedIds?: ReadonlySet<string>): Promise<DocMeta[]>;
+  /** 列出笔记本（docs/ 下的子文件夹） */
+  listNotebooks(): Promise<string[]>;
+  /** 新建空笔记本 */
+  createNotebook(name: unknown): Promise<string>;
+  /** 重命名笔记本文件夹（其中文档随文件夹一起移动） */
+  renameNotebook(from: unknown, to: unknown): Promise<string>;
+  /** 删除空笔记本；非空时拒绝 */
+  deleteNotebook(name: unknown): Promise<void>;
   read(name: string, indexedIds?: ReadonlySet<string>): Promise<DocDetail>;
   write(input: WriteDocInput): Promise<DocDetail>;
   delete(name: string): Promise<DocMeta>;
@@ -103,12 +181,8 @@ function splitDocName(
   if (!safeFile) return null;
   if (parts.length === 1) return { folder: null, file };
   const folder = parts[0];
-  if (
-    parts.length === 2 &&
-    folder &&
-    (DOC_FOLDERS as readonly string[]).includes(folder)
-  ) {
-    return { folder: folder as DocFolder, file };
+  if (parts.length === 2 && folder && isValidNotebookName(folder)) {
+    return { folder, file };
   }
   return null;
 }
@@ -207,7 +281,7 @@ function writeAtomic(file: string, text: string): void {
   }
 }
 
-/** 列出根目录旧文件与两个子目录中的 .md（各层非递归） */
+/** 列出根目录旧文件与各笔记本目录中的 .md（各层非递归） */
 export function listDocFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
   const names: string[] = [];
@@ -216,7 +290,7 @@ export function listDocFiles(dir: string): string[] {
       names.push(entry.name);
     } else if (
       entry.isDirectory() &&
-      (DOC_FOLDERS as readonly string[]).includes(entry.name)
+      isValidNotebookName(entry.name)
     ) {
       for (const sub of readdirSync(path.join(dir, entry.name), {
         withFileTypes: true,
@@ -236,9 +310,12 @@ export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
 
   function ensureDir(): void {
     mkdirSync(dir, { recursive: true });
-    for (const folder of DOC_FOLDERS) {
-      mkdirSync(path.join(dir, folder), { recursive: true });
-    }
+  }
+
+  /** 大小写不敏感地查找已有笔记本文件夹，返回磁盘上的真实名称 */
+  function findExistingNotebook(raw: string): string | undefined {
+    const target = raw.toLowerCase();
+    return listNotebooks(dir).find((name) => name.toLowerCase() === target);
   }
 
   function toMeta(name: string, indexedIds?: ReadonlySet<string>): DocMeta {
@@ -318,7 +395,14 @@ export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
         name = makeFileName(docFolderOf(name, url), title, used);
       }
     } else {
-      const folder = input.folder ?? (input.url ? "资料" : "笔记");
+      const folder =
+        input.folder === undefined
+          ? input.url
+            ? "资料"
+            : "笔记"
+          : validateNotebookName(input.folder);
+      // 允许向尚不存在的自定义笔记本直接写入（自动创建目录）
+      mkdirSync(path.join(dir, folder), { recursive: true });
       id = input.id || randomBytes(4).toString("hex");
       title = input.title?.trim() || "未命名文档";
       url = input.url ?? "";
@@ -350,12 +434,72 @@ export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
     return { ...meta, synced: false };
   }
 
+  async function notebookList(): Promise<string[]> {
+    ensureDir();
+    return listNotebooks(dir);
+  }
+
+  async function createNotebook(name: unknown): Promise<string> {
+    ensureDir();
+    const clean = validateNotebookName(name);
+    if (findExistingNotebook(clean)) {
+      throw new DocsError("NOTEBOOK_EXISTS", `笔记本「${clean}」已存在`);
+    }
+    mkdirSync(path.join(dir, clean), { recursive: true });
+    return clean;
+  }
+
+  async function renameNotebook(from: unknown, to: unknown): Promise<string> {
+    ensureDir();
+    const oldInput = validateNotebookName(from);
+    const newName = validateNotebookName(to);
+    const existing = findExistingNotebook(oldInput);
+    if (!existing) {
+      throw new DocsError(
+        "NOTEBOOK_NOT_FOUND",
+        `笔记本「${oldInput}」不存在`,
+      );
+    }
+    if (newName.toLowerCase() === existing.toLowerCase()) {
+      throw new DocsError("NOTEBOOK_EXISTS", "新名称与当前名称相同");
+    }
+    if (findExistingNotebook(newName)) {
+      throw new DocsError("NOTEBOOK_EXISTS", `笔记本「${newName}」已存在`);
+    }
+    renameSync(path.join(dir, existing), path.join(dir, newName));
+    return newName;
+  }
+
+  async function deleteNotebook(name: unknown): Promise<void> {
+    ensureDir();
+    const clean = validateNotebookName(name);
+    const existing = findExistingNotebook(clean);
+    if (!existing) {
+      throw new DocsError(
+        "NOTEBOOK_NOT_FOUND",
+        `笔记本「${clean}」不存在`,
+      );
+    }
+    const folder = path.join(dir, existing);
+    if (readdirSync(folder).length > 0) {
+      throw new DocsError(
+        "NOTEBOOK_NOT_EMPTY",
+        `笔记本「${existing}」中还有内容，请先清空或转移其中文档`,
+      );
+    }
+    rmSync(folder, { recursive: true, force: true });
+  }
+
   return {
     dir,
     list: listDocs,
     read: readDoc,
     write: writeDoc,
     delete: deleteDoc,
+    listNotebooks: notebookList,
+    createNotebook,
+    renameNotebook,
+    deleteNotebook,
 
     async saveScraped(doc, markdown) {
       ensureDir();

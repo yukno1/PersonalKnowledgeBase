@@ -168,8 +168,15 @@ export interface PipelineDeps {
   store?: VectorStore;
 }
 
-/** 文档所属目录：笔记为用户添加，资料为网页抓取 */
-export type DocFolder = "笔记" | "资料";
+/** 文档所属笔记本：对应 docs/ 下的子文件夹，默认提供「笔记」「资料」，也允许用户自定义 */
+export type DocFolder = string;
+
+/** 知识库内的笔记本（docs/ 下的子文件夹） */
+export interface NotebookInfo {
+  name: string;
+  /** 该笔记本下的文档数 */
+  count: number;
+}
 
 /** data/docs/ 下 .md 文件的列表元信息 */
 export interface DocMeta {

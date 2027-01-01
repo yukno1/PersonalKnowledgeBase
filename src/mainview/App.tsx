@@ -27,7 +27,7 @@ import type { DocStatus } from "./components/docs/useDocsPanel";
 import EvalPanel from "./components/EvalPanel";
 import KnowledgeBase from "./components/KnowledgeBase";
 import KbSelect from "./components/kb/KbSelect";
-import type { KbView } from "./components/kb/KbSidebar";
+import type { KbLocation } from "./components/kb/KbSidebar";
 import SettingsPanel from "./components/Settings";
 import UrlIngest from "./components/UrlIngest";
 
@@ -87,9 +87,21 @@ export default function App() {
     if (next !== "settings") lastMainTab.current = next;
     setTab(next);
   };
-  const [kbView, setKbView] = useState<KbView>("overview");
   const [kbs, setKbs] = useState<KnowledgeBaseInfo[]>([]);
   const [selection, setSelection] = useState<Selection>(readSelection);
+  // 侧边栏层级历史：知识库 → 笔记本 → 文档，左右箭头在层级间后退/前进
+  const [nav, setNav] = useState<{
+    stack: KbLocation[];
+    index: number;
+  }>({
+    stack: [{ level: "kbs", kb: readSelection().kb, notebook: null }],
+    index: 0,
+  });
+  const location = nav.stack[nav.index] ?? {
+    level: "kbs" as const,
+    kb: selection.kb,
+    notebook: null,
+  };
   const [refreshKey, setRefreshKey] = useState(0);
   const [lastEval, setLastEval] = useState<LastEval>(null);
   const [stats, setStats] = useState<StoreStats | null>(null);
@@ -124,11 +136,62 @@ export default function App() {
   const setPageKb = (page: Page, name: string) =>
     setSelection((prev) => ({ ...prev, [page]: name }));
 
+  const navigate = (next: KbLocation) => {
+    if (next.kb) {
+      setSelection((prev) =>
+        prev.kb === next.kb ? prev : { ...prev, kb: next.kb },
+      );
+    }
+    setNav((prev) => {
+      const cur = prev.stack[prev.index];
+      if (
+        cur &&
+        cur.level === next.level &&
+        cur.kb === next.kb &&
+        cur.notebook === next.notebook
+      ) {
+        return prev;
+      }
+      const stack = [...prev.stack.slice(0, prev.index + 1), next];
+      return { stack, index: stack.length - 1 };
+    });
+  };
+
+  const moveNav = (delta: number) => {
+    const nextIndex = nav.index + delta;
+    const target = nav.stack[nextIndex];
+    if (!target) return;
+    if (target.kb) {
+      setSelection((prev) =>
+        prev.kb === target.kb ? prev : { ...prev, kb: target.kb },
+      );
+    }
+    setNav((prev) => ({ ...prev, index: nextIndex }));
+  };
+
+  // 知识库列表对账（首次加载/删除）后，若当前层级记录的知识库失效则同步为选中库
+  useEffect(() => {
+    if (!selection.kb) return;
+    setNav((prev) => {
+      const cur = prev.stack[prev.index];
+      if (!cur || cur.kb === selection.kb) return prev;
+      const stack = [...prev.stack];
+      stack[prev.index] = { ...cur, kb: selection.kb };
+      return { ...prev, stack };
+    });
+  }, [selection.kb]);
+
   const handleKbRenamed = async (from: string, to: string) => {
     setSelection((prev) => ({
       kb: prev.kb === from ? to : prev.kb,
       ingest: prev.ingest === from ? to : prev.ingest,
       chat: prev.chat === from ? to : prev.chat,
+    }));
+    setNav((prev) => ({
+      ...prev,
+      stack: prev.stack.map((loc) =>
+        loc.kb === from ? { ...loc, kb: to } : loc,
+      ),
     }));
     await reloadKbs();
   };
@@ -240,8 +303,13 @@ export default function App() {
                   kbs={kbs}
                   kb={selection.kb}
                   onKbChange={(name) => setPageKb("kb", name)}
-                  view={kbView}
-                  onViewChange={setKbView}
+                  level={location.level}
+                  notebook={location.notebook}
+                  canBack={nav.index > 0}
+                  canForward={nav.index < nav.stack.length - 1}
+                  onBack={() => moveNav(-1)}
+                  onForward={() => moveNav(1)}
+                  onNavigate={navigate}
                   refreshKey={refreshKey}
                   onChanged={refresh}
                   onKbCreated={reloadKbs}
@@ -280,8 +348,7 @@ export default function App() {
                     kbs={kbs}
                     value={selection.kb}
                     onChange={(name) => {
-                      setPageKb("kb", name);
-                      setKbView("overview");
+                      navigate({ level: "notebooks", kb: name, notebook: null });
                     }}
                     size="sm"
                     connected={connected}
@@ -294,7 +361,7 @@ export default function App() {
                     · 维度 {stats?.dimension ?? "—"}
                   </span>
                 </div>
-                {kbView === "docs" && docStatus && (
+                {location.level === "docs" && docStatus && (
                   <div className="flex items-center gap-3 min-w-0 flex-1 justify-end overflow-hidden">
                     {docStatus.fetchedAt && (
                       <span className="whitespace-nowrap shrink-0">

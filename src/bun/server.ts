@@ -74,6 +74,21 @@ function apiError(err: unknown): Response {
     console.warn(`[server] 请求被拒绝 (404 ${err.code})：${err.message}`);
     return json({ error: err.message, code: err.code }, 404);
   }
+  if (err instanceof DocsError && err.code === "INVALID_NOTEBOOK_NAME") {
+    console.warn(`[server] 请求被拒绝 (400 ${err.code})：${err.message}`);
+    return json({ error: err.message, code: err.code }, 400);
+  }
+  if (err instanceof DocsError && err.code === "NOTEBOOK_NOT_FOUND") {
+    console.warn(`[server] 请求被拒绝 (404 ${err.code})：${err.message}`);
+    return json({ error: err.message, code: err.code }, 404);
+  }
+  if (
+    err instanceof DocsError &&
+    (err.code === "NOTEBOOK_EXISTS" || err.code === "NOTEBOOK_NOT_EMPTY")
+  ) {
+    console.warn(`[server] 请求被拒绝 (409 ${err.code})：${err.message}`);
+    return json({ error: err.message, code: err.code }, 409);
+  }
   return error(err);
 }
 
@@ -211,6 +226,9 @@ function guessContentType(path: string): string {
 function isExclusive(req: Request, path: string): boolean {
   return (
     (path === "/api/config" && req.method === "POST") ||
+    (path === "/api/notebooks" && req.method === "POST") ||
+    (path === "/api/notebooks/rename" && req.method === "POST") ||
+    (path.startsWith("/api/notebooks/") && req.method === "DELETE") ||
     (path === "/api/kbs" && req.method === "POST") ||
     (path === "/api/kbs/rename" && req.method === "POST") ||
     (path.startsWith("/api/kbs/") && req.method === "DELETE")
@@ -461,6 +479,56 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
     return json({ ok: true });
   }
 
+  // /api/notebooks —— 知识库内笔记本列表与新建/重命名/删除
+  if (path === "/api/notebooks" || path.startsWith("/api/notebooks/")) {
+    try {
+      if (path === "/api/notebooks" && req.method === "GET") {
+        const names = await ctx.docs.listNotebooks();
+        const counts = new Map<string, number>();
+        for (const doc of catalog.listDocs(name)) {
+          counts.set(doc.folder, (counts.get(doc.folder) ?? 0) + 1);
+        }
+        return json(
+          names.map((notebook) => ({
+            name: notebook,
+            count: counts.get(notebook) ?? 0,
+          })),
+        );
+      }
+
+      if (path === "/api/notebooks" && req.method === "POST") {
+        const body = (await req.json()) as { name?: string };
+        const created = await ctx.docs.createNotebook(body.name);
+        catalog.resyncDocs(name);
+        return json({ name: created });
+      }
+
+      if (path === "/api/notebooks/rename" && req.method === "POST") {
+        const body = (await req.json()) as { from?: string; to?: string };
+        const renamed = await ctx.docs.renameNotebook(body.from, body.to);
+        catalog.resyncDocs(name);
+        return json({ name: renamed });
+      }
+
+      if (path.startsWith("/api/notebooks/") && req.method === "DELETE") {
+        let notebook: string;
+        try {
+          notebook = decodeURIComponent(path.slice("/api/notebooks/".length));
+        } catch {
+          return json(
+            { error: "非法笔记本名称", code: "INVALID_NOTEBOOK_NAME" },
+            400,
+          );
+        }
+        await ctx.docs.deleteNotebook(notebook);
+        catalog.resyncDocs(name);
+        return json({ ok: true });
+      }
+    } catch (err) {
+      return apiError(err);
+    }
+  }
+
   // /api/docs —— Markdown 文档列表、读取、保存、新建、删除、重新入库（元数据读 SQLite 缓存）
   if (path === "/api/docs" || path.startsWith("/api/docs/")) {
     try {
@@ -469,9 +537,17 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
       }
 
       if (path === "/api/docs" && req.method === "POST") {
-        const body = (await req.json()) as { title?: string; content?: string };
+        const body = (await req.json()) as {
+          title?: string;
+          content?: string;
+          folder?: string;
+        };
         const content = typeof body.content === "string" ? body.content : "";
-        const created = await ctx.docs.write({ title: body.title, content });
+        const created = await ctx.docs.write({
+          title: body.title,
+          content,
+          ...(body.folder !== undefined ? { folder: body.folder } : {}),
+        });
         if (config.docs.syncMode === "auto" && content.trim()) {
           await reingestDoc(name, created.name, ctx);
         }

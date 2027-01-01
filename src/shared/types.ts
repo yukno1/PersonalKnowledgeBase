@@ -14,6 +14,7 @@ export type {
   DocsSyncMode,
   EvaluationResult,
   KnowledgeBaseInfo,
+  NotebookInfo,
   RetrievedResult,
   SourceRef,
   StoreStats,
