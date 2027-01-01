@@ -55,6 +55,7 @@ export default function Chat({
   onOpenDocInKb?: (kb: string, docName: string, folder: string) => void;
 }) {
   const [config, setConfig] = useState<AppConfig | null>(null);
+  const configRef = useRef<AppConfig | null>(null);
   const [sessions, setSessions] = useState<ChatSession[]>(loadSessions);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -69,6 +70,26 @@ export default function Chat({
 
   useEffect(() => {
     api.config().then(setConfig).catch(() => setConfig(null));
+  }, []);
+
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
+
+  // 问答页仅允许切换生成模型：写回 /api/config 全局持久化（掩码 key 由服务端沿用磁盘值），
+  // 配置落盘后新开对话自动沿用上次选择；llm 变更无需重建索引
+  const handleLlmChange = useCallback((llm: AppConfig["llm"]) => {
+    const prev = configRef.current;
+    if (!prev) return;
+    const next = { ...prev, llm };
+    configRef.current = next;
+    setConfig(next);
+    api
+      .saveConfig(next)
+      .then(setConfig)
+      .catch((e) =>
+        setError(e instanceof Error ? e.message : String(e)),
+      );
   }, []);
 
   useEffect(() => saveSessions(sessions), [sessions]);
@@ -203,6 +224,7 @@ export default function Chat({
       kbs={kbs}
       onKbChange={handleKbChange}
       config={config}
+      onLlmChange={handleLlmChange}
       onOpenSettings={onOpenSettings}
       variant={messages.length > 0 ? "docked" : "hero"}
     />

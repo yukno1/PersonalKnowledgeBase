@@ -1,28 +1,23 @@
 import {
-  ChevronDown,
-  Cpu,
-  Database,
+  Check,
   Loader2,
   Settings2,
   ArrowUp,
 } from "lucide-react";
-import type { KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { Button } from "@/mainview/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/mainview/components/ui/dropdown-menu";
+import { Input } from "@/mainview/components/ui/input";
 import { cn } from "@/mainview/lib/utils";
 import type { AppConfig, KnowledgeBaseInfo } from "../../../shared/types";
 import KbSelect from "../kb/KbSelect";
-
-const ENGINE_LABEL: Record<AppConfig["engine"], string> = {
-  llamaindex: "LlamaIndex",
-  handwritten: "手写主线",
-};
 
 const LLM_LABEL: Record<AppConfig["llm"]["provider"], string> = {
   extractive: "抽取式",
@@ -30,7 +25,13 @@ const LLM_LABEL: Record<AppConfig["llm"]["provider"], string> = {
   ollama: "Ollama",
 };
 
-/** 居中大输入框：知识库选择、当前引擎/模型信息与发送按钮 */
+const LLM_PROVIDERS: readonly AppConfig["llm"]["provider"][] = [
+  "extractive",
+  "cloud",
+  "ollama",
+];
+
+/** 居中大输入框：知识库选择、生成模型选择（仅生成端，选择持久化到全局配置）与发送按钮 */
 export default function ChatComposer({
   value,
   onChange,
@@ -40,6 +41,7 @@ export default function ChatComposer({
   kbs,
   onKbChange,
   config,
+  onLlmChange,
   onOpenSettings,
   variant = "docked",
 }: {
@@ -51,9 +53,21 @@ export default function ChatComposer({
   kbs: KnowledgeBaseInfo[];
   onKbChange: (name: string) => void;
   config: AppConfig | null;
+  /** 变更生成模型（provider + model）；由父组件写回 /api/config 持久化 */
+  onLlmChange?: (llm: AppConfig["llm"]) => void;
   onOpenSettings: () => void;
   variant?: "hero" | "docked";
 }) {
+  // 模型名草稿：输入过程不打断菜单，Enter 或失焦时才提交
+  const [modelDraft, setModelDraft] = useState(config?.llm.model ?? "");
+  useEffect(() => setModelDraft(config?.llm.model ?? ""), [config?.llm.model]);
+
+  function commitModel() {
+    if (!config || !onLlmChange) return;
+    const model = modelDraft.trim();
+    if (model === config.llm.model) return;
+    onLlmChange({ ...config.llm, model });
+  }
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
@@ -93,29 +107,63 @@ export default function ChatComposer({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground hover:bg-muted transition-colors"
+              className="ml-auto inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground hover:bg-muted transition-colors outline-none focus-visible:outline-none"
             >
-              <Cpu className="size-3.5" />
               <span className="max-w-[130px] truncate">
-                {config ? `${ENGINE_LABEL[config.engine]} · ${LLM_LABEL[config.llm.provider]}` : "加载中…"}
+                {config
+                  ? `${LLM_LABEL[config.llm.provider]}${config.llm.provider !== "extractive" && config.llm.model ? ` · ${config.llm.model}` : ""}`
+                  : "加载中…"}
               </span>
-              <ChevronDown className="size-3" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" side="top" className="w-56">
+          <DropdownMenuContent align="start" side="top" className="w-60">
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-              当前 RAG 链路配置
+              生成模型
             </DropdownMenuLabel>
-            {config && (
-              <div className="px-2 pb-1.5 text-[11px] text-muted-foreground space-y-0.5">
-                <div className="flex items-center gap-1.5">
-                  <Database className="size-3" />
-                  编排引擎：{ENGINE_LABEL[config.engine]}
-                </div>
-                <div>嵌入：{config.embedding.provider} · {config.embedding.dimension} 维</div>
-                <div>生成：{config.llm.provider} · {config.llm.model || "—"}</div>
+            {config &&
+              onLlmChange &&
+              LLM_PROVIDERS.map((p) => (
+                <DropdownMenuItem
+                  key={p}
+                  onSelect={() => onLlmChange({ ...config.llm, provider: p })}
+                >
+                  <Check
+                    className={cn(
+                      "size-3.5",
+                      config.llm.provider === p ? "opacity-100" : "opacity-0",
+                    )}
+                  />
+                  {LLM_LABEL[p]}
+                </DropdownMenuItem>
+              ))}
+            {config && onLlmChange && config.llm.provider !== "extractive" && (
+              // 阻止按键冒泡，避免 Radix 把输入当成菜单导航、Escape 关闭菜单
+              <div
+                className="px-2 pb-1.5 pt-1"
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+              >
+                <Input
+                  value={modelDraft}
+                  onChange={(e) => setModelDraft(e.target.value)}
+                  onBlur={commitModel}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      commitModel();
+                    }
+                  }}
+                  placeholder={config.llm.provider === "ollama" ? "例如 qwen3:0.6b" : "模型名称"}
+                  className="h-7 rounded-full bg-muted/60 text-xs"
+                />
               </div>
             )}
+            {config && config.llm.provider === "extractive" && (
+              <p className="px-2 pb-1.5 pt-0.5 text-[11px] text-muted-foreground">
+                抽取式为内置兜底，无需模型名
+              </p>
+            )}
+            <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onOpenSettings}>
               <Settings2 />
               前往设置调整
@@ -129,7 +177,7 @@ export default function ChatComposer({
           onClick={onSend}
           disabled={!kb || busy || !value.trim()}
           aria-label={busy ? "正在回答" : "发送"}
-          className="ml-auto size-8 shrink-0 rounded-full"
+          className="size-8 shrink-0 rounded-full"
         >
           {busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
         </Button>
