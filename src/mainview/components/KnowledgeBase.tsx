@@ -1,4 +1,12 @@
-import { Trash2 } from "lucide-react";
+import {
+  Globe,
+  Info,
+  Library,
+  NotebookPen,
+  PanelRightClose,
+  PanelRightOpen,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/mainview/components/ui/alert";
 import {
@@ -14,7 +22,6 @@ import {
 import { Button } from "@/mainview/components/ui/button";
 import {
   Card,
-  CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
@@ -27,6 +34,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/mainview/components/ui/dialog";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/mainview/components/ui/hover-card";
 import { Input } from "@/mainview/components/ui/input";
 import type {
   Chunk,
@@ -35,6 +47,7 @@ import type {
   StoreStats,
 } from "../../shared/types";
 import { api } from "../api";
+import { formatSize } from "./docs/format";
 import DocsBody from "./docs/DocsBody";
 import DocsDialogs from "./docs/DocsDialogs";
 import DocsIngestPanel from "./docs/DocsIngestPanel";
@@ -87,6 +100,8 @@ export default function KnowledgeBase({
   const [stats, setStats] = useState<StoreStats | null>(null);
   const [chunks, setChunks] = useState<Chunk[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [ingestCollapsed, setIngestCollapsed] = useState(false);
   const [rebuildOpen, setRebuildOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState("");
@@ -349,15 +364,16 @@ export default function KnowledgeBase({
             <DocsDialogs {...docs.dialogs} />
           </div>
         ) : (
-          <div className="flex-1 min-w-0 py-8 pr-8 pl-10 overflow-auto">
-            <div className="max-w-4xl mx-auto space-y-6">
-              {error && (
+          <div className="flex-1 min-h-0 flex">
+            <div className="flex-1 min-w-0 py-8 pr-8 pl-10 overflow-auto">
+              <div className="max-w-4xl mx-auto space-y-6">
+                {error && (
                 <Alert variant="destructive">
                   <AlertDescription>{error}</AlertDescription>
                 </Alert>
               )}
 
-              {kbs.length === 0 ? (
+              {kbs.length === 0 || !kb ? (
                 <Card>
                   <CardHeader>
                     <CardTitle>还没有知识库</CardTitle>
@@ -369,84 +385,242 @@ export default function KnowledgeBase({
                 </Card>
               ) : (
                 <>
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>知识库概览</CardTitle>
-                      <CardDescription>
-                        当前知识库「{kb}」的索引统计信息（data/kbs/{kb}
-                        /kb.orama）
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="grid grid-cols-3 gap-4">
-                        <Stat label="文档数" value={stats?.documents ?? "—"} />
-                        <Stat label="片段数" value={stats?.chunks ?? "—"} />
-                        <Stat
-                          label="向量维度"
-                          value={stats?.dimension ?? "—"}
-                        />
-                      </div>
-                      <Button
-                        variant="outline"
-                        onClick={() => setRebuildOpen(true)}
-                        className="mt-5 text-destructive hover:text-destructive"
-                      >
-                        <Trash2 />
-                        清空索引
-                      </Button>
-                    </CardContent>
-                  </Card>
-
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>已入库片段</CardTitle>
-                      <CardDescription>
-                        浏览分块结果，理解文本是怎么被切分的
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      {chunks.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">
-                          知识库为空，请先在「抓取」或左侧「文档」中添加内容。
-                        </p>
+                  <div className="flex items-center gap-2">
+                    <Library className="size-5 shrink-0 text-muted-foreground" />
+                    <h2 className="min-w-0 truncate text-xl font-semibold">
+                      {kb}
+                    </h2>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setDetailOpen(true)}
+                      className="shrink-0 gap-1 text-muted-foreground hover:text-foreground"
+                    >
+                      <Info className="size-3.5" />
+                      详情
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      onClick={() => setIngestCollapsed((v) => !v)}
+                      aria-label={
+                        ingestCollapsed ? "展开入库侧栏" : "折叠入库侧栏"
+                      }
+                      title={ingestCollapsed ? "展开入库侧栏" : "折叠入库侧栏"}
+                      className="ml-auto shrink-0"
+                    >
+                      {ingestCollapsed ? (
+                        <PanelRightOpen />
                       ) : (
-                        <ul className="space-y-3">
-                          {chunks.map((c) => (
-                            <li
-                              key={c.id}
-                              className="border border-border rounded-lg p-4"
-                            >
-                              <div className="flex justify-between items-center text-xs text-muted-foreground mb-2">
-                                <span className="font-medium text-foreground">
-                                  {c.title}
-                                </span>
-                                <span>
-                                  #{c.index} · {c.text.length} 字
-                                </span>
-                              </div>
-                              <p className="text-sm text-foreground/80 whitespace-pre-wrap line-clamp-3">
-                                {c.text}
-                              </p>
-                              <a
-                                href={c.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-xs text-primary hover:underline mt-2 inline-block"
-                              >
-                                {c.url}
-                              </a>
-                            </li>
-                          ))}
-                        </ul>
+                        <PanelRightClose />
                       )}
-                    </CardContent>
-                  </Card>
+                    </Button>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between px-3 pb-1">
+                      <span className="text-sm font-semibold text-foreground">
+                        笔记本 ({notebooks.length})
+                      </span>
+                    </div>
+
+                    {notebooks.length === 0 ? (
+                      <p className="text-sm text-muted-foreground py-8 text-center">
+                        还没有笔记本，点击左侧「＋」新建
+                      </p>
+                    ) : (
+                      <ul className="space-y-0.5">
+                        {notebooks.map((item) => {
+                          const folderDocs = docs.ingest.list
+                            .filter((d) => d.folder === item.name)
+                            .sort((a, b) =>
+                              b.updatedAt.localeCompare(a.updatedAt),
+                            );
+                          const totalSize = folderDocs.reduce(
+                            (sum, d) => sum + d.size,
+                            0,
+                          );
+                          const latest = folderDocs[0]?.updatedAt;
+                          return (
+                            <li key={item.name}>
+                              <HoverCard openDelay={250} closeDelay={80}>
+                                <HoverCardTrigger asChild>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onNavigate({
+                                        level: "docs",
+                                        kb,
+                                        notebook: item.name,
+                                      })
+                                    }
+                                    className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-accent"
+                                  >
+                                    {item.name === "资料" ? (
+                                      <Globe className="size-4 shrink-0 text-primary" />
+                                    ) : (
+                                      <NotebookPen className="size-4 shrink-0 text-muted-foreground" />
+                                    )}
+                                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">
+                                      {item.name}
+                                    </span>
+                                    <span className="w-12 shrink-0 text-right text-xs text-muted-foreground">
+                                      {item.count} 篇
+                                    </span>
+                                    <span className="hidden w-20 shrink-0 text-right text-xs text-muted-foreground sm:inline-block">
+                                      {folderDocs.length > 0
+                                        ? formatSize(totalSize)
+                                        : "—"}
+                                    </span>
+                                    <span className="hidden w-24 shrink-0 text-right text-xs text-muted-foreground md:inline-block">
+                                      {latest ? formatUpdatedAt(latest) : "—"}
+                                    </span>
+                                  </button>
+                                </HoverCardTrigger>
+                                <HoverCardContent
+                                  side="right"
+                                  align="start"
+                                  sideOffset={8}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    {item.name === "资料" ? (
+                                      <Globe className="size-3.5 shrink-0 text-primary" />
+                                    ) : (
+                                      <NotebookPen className="size-3.5 shrink-0 text-muted-foreground" />
+                                    )}
+                                    <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                                      {item.name}
+                                    </span>
+                                  </div>
+                                  <div className="mt-2 text-xs text-muted-foreground space-y-1">
+                                    <div>
+                                      更新时间：
+                                      {latest
+                                        ? formatDateTime(latest)
+                                        : "暂无"}
+                                    </div>
+                                    <div>
+                                      {item.count} 篇文档
+                                      {folderDocs.length > 0
+                                        ? ` · 共 ${formatSize(totalSize)}`
+                                        : ""}
+                                    </div>
+                                  </div>
+                                  <div className="mt-3 border-t border-border pt-2">
+                                    {folderDocs.length === 0 ? (
+                                      <p className="text-xs text-muted-foreground">
+                                        该笔记本暂无文档
+                                      </p>
+                                    ) : (
+                                      <ul className="space-y-1.5">
+                                        {folderDocs
+                                          .slice(0, 5)
+                                          .map((d) => (
+                                            <li
+                                              key={d.name}
+                                              className="flex items-center gap-2 text-xs"
+                                            >
+                                              <span className="min-w-0 flex-1 truncate text-foreground/80">
+                                                {d.title}
+                                              </span>
+                                              <span className="shrink-0 text-muted-foreground">
+                                                {formatSize(d.size)}
+                                              </span>
+                                            </li>
+                                          ))}
+                                        {folderDocs.length > 5 && (
+                                          <li className="text-xs text-muted-foreground">
+                                            等共 {folderDocs.length} 篇文档
+                                          </li>
+                                        )}
+                                      </ul>
+                                    )}
+                                  </div>
+                                </HoverCardContent>
+                              </HoverCard>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
                 </>
               )}
             </div>
+            </div>
+            <DocsIngestPanel {...docs.ingest} collapsed={ingestCollapsed} />
           </div>
         )}
       </div>
+
+      <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>知识库详情</DialogTitle>
+            <DialogDescription>
+              当前知识库「{kb}」的索引统计信息（data/kbs/{kb}/kb.orama）
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-6">
+            <div>
+              <div className="grid grid-cols-3 gap-4">
+                <Stat label="文档数" value={stats?.documents ?? "—"} />
+                <Stat label="片段数" value={stats?.chunks ?? "—"} />
+                <Stat label="向量维度" value={stats?.dimension ?? "—"} />
+              </div>
+              <Button
+                variant="outline"
+                onClick={() => setRebuildOpen(true)}
+                className="mt-5 text-destructive hover:text-destructive"
+              >
+                <Trash2 />
+                清空索引
+              </Button>
+            </div>
+
+            <div className="border-t border-border pt-4">
+              <h3 className="text-sm font-semibold">已入库片段</h3>
+              <p className="text-xs text-muted-foreground mt-1 mb-3">
+                浏览分块结果，理解文本是怎么被切分的
+              </p>
+              {chunks.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  知识库为空，请先在「抓取」或左侧「文档」中添加内容。
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {chunks.map((c) => (
+                    <li
+                      key={c.id}
+                      className="border border-border rounded-lg p-4"
+                    >
+                      <div className="flex justify-between items-center text-xs text-muted-foreground mb-2">
+                        <span className="font-medium text-foreground">
+                          {c.title}
+                        </span>
+                        <span>
+                          #{c.index} · {c.text.length} 字
+                        </span>
+                      </div>
+                      <p className="text-sm text-foreground/80 whitespace-pre-wrap line-clamp-3">
+                        {c.text}
+                      </p>
+                      <a
+                        href={c.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-primary hover:underline mt-2 inline-block"
+                      >
+                        {c.url}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>
@@ -670,6 +844,28 @@ export default function KnowledgeBase({
       </AlertDialog>
     </div>
   );
+}
+
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatUpdatedAt(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (sameDay) {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}更新`;
+  }
+  return `${d.getMonth() + 1}/${d.getDate()}更新`;
 }
 
 function Stat({ label, value }: { label: string; value: string | number }) {
