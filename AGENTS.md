@@ -38,6 +38,7 @@ bun run typecheck      # tsc --noEmit
 
 - 严格 TS：`strict`、`noUncheckedIndexedAccess`、`verbatimModuleSyntax`、`noImplicitOverride`；类型导入一律 `import type`。路径别名 `@/* → ./src/*`（tsconfig 与 vite.config 一致），shadcn 别名见 `components.json`。
 - Biome 负责 import 排序（`biome.json`，`.codebuddy/settings.json` 配置保存时整理）；CSS 启用 Tailwind 指令解析。改样式优先用项目已有 shadcn token 与 `cn()`（`src/mainview/lib/utils.ts`）。
+- 给 shadcn `Input`/`Textarea` 传自定义字号时，注意基类 `md:text-sm` 在 CSS 产物中靠后会覆盖 `text-[Npx]`，必要时用内联样式（来源：编辑器光标与字符重叠修复，textarea 14px 与镜像层 15px 不一致导致光标漂移）。
 - 中文注释与中文 UI 文案；核心算法处解释"为什么"，保持原理可读性。
 - 测试使用 `bun:test`，文件读写必须在临时目录（参见 `docs.test.ts`），绝不触碰生产 `data/`。涉及本地 ONNX 模型的真实推理回归仅在模型存在时运行，契约测试用 mock 保证离线可跑。
 

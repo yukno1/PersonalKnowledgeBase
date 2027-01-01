@@ -274,7 +274,11 @@ export default function MarkdownEditor({
                   fontSize: 13,
                   paddingLeft: "2.8em",
                 }
-              : undefined
+              : // 字号必须用内联样式固定：shadcn Textarea 基类携带 md:text-sm，
+                // 视口 ≥768px（Electron 窗口恒满足）时它会覆盖 text-[15px]，
+                // 使 textarea（14px）比镜像层（15px）窄，光标沿行累计漂移、
+                // 最终压在字符上；内联样式优先级最高，不受媒体查询影响
+                { fontSize: 15 }
           }
           className={cn(
             "absolute inset-0 z-10 h-full w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-foreground shadow-none selection:bg-primary/25 [field-sizing:fixed] focus-visible:border-0 focus-visible:ring-0",
