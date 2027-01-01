@@ -20,10 +20,10 @@
  * onnx/model_fp16.onnx_data）；缺失时抛出带路径的清晰错误，由 router 兜底到规则路由。
  */
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { resolveOrtAssets } from "./ort";
 import { fileExists, projectPath } from "./paths";
 import type { RouteDecision } from "./types";
 
@@ -409,11 +409,9 @@ interface OrtModuleLike {
  * WASM 后端靠线程池并行矩阵乘：20 核机器上 8 线程可把单次推理从 ~4s 降到 ~0.7s。
  */
 async function createRouterOrt(): Promise<OrtModuleLike> {
-  const require = createRequire(import.meta.url);
-  const tfEntry = require.resolve("@huggingface/transformers");
-  const ortEntry = require.resolve("onnxruntime-web", { paths: [path.dirname(tfEntry)] });
-  const ort = (await import(`${pathToFileURL(ortEntry).href}?router-laya`)) as OrtModuleLike;
-  ort.env.wasm.wasmPaths = pathToFileURL(path.dirname(ortEntry) + path.sep).href;
+  const { entry, wasmDir } = resolveOrtAssets();
+  const ort = (await import(`${pathToFileURL(entry).href}?router-laya`)) as OrtModuleLike;
+  ort.env.wasm.wasmPaths = pathToFileURL(wasmDir + path.sep).href;
   const cores = availableParallelism();
   ort.env.wasm.numThreads = Math.max(1, Math.min(MAX_WASM_THREADS, cores - 1));
   return ort;

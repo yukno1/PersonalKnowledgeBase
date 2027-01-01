@@ -20,10 +20,10 @@
  *
  * 可注入依赖（deps）仅用于测试：无需真实模型/WASM 即可验证校验逻辑与调用契约。
  */
-import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import type { AppConfig, EmbeddingProvider } from "../types";
+import { resolveOrtAssets } from "../ort";
 import { fileExists, projectPath } from "../paths";
 
 type EmbeddingConfig = AppConfig["embedding"];
@@ -143,13 +143,11 @@ export async function injectWasmBackend(): Promise<void> {
   const g = globalThis as Record<symbol, unknown>;
   if (ORT_SYMBOL in g) return; // 已注入，幂等；与 transformers.js 的 `in` 判据一致
 
-  const require = createRequire(import.meta.url);
-  const tfEntry = require.resolve("@huggingface/transformers");
-  const ortEntry = require.resolve("onnxruntime-web", { paths: [path.dirname(tfEntry)] });
-  const ort = (await import(pathToFileURL(ortEntry).href)) as {
+  const { entry, wasmDir } = resolveOrtAssets();
+  const ort = (await import(pathToFileURL(entry).href)) as {
     env: { wasm: { wasmPaths: string; numThreads: number } };
   };
-  ort.env.wasm.wasmPaths = pathToFileURL(path.dirname(ortEntry) + path.sep).href;
+  ort.env.wasm.wasmPaths = pathToFileURL(wasmDir + path.sep).href;
   ort.env.wasm.numThreads = 1; // Bun 下单线程最稳（避免 SharedArrayBuffer/worker 差异）
   g[ORT_SYMBOL] = ort;
 }

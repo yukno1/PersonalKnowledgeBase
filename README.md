@@ -13,6 +13,7 @@ bun run server          # 启动服务：http://localhost:3000 （浏览器打�
 
 bun run electron:dev    # 或：构建并启动 Electron 桌面窗口（需本机已安装 Bun）
 bun run electron        # 已有 dist/ 时直接启动桌面窗口
+bun run compile         # 编译独立可执行后端到 release/（可加 -- --target=bun-linux-x64 交叉编译）
 
 bun run demo            # 或：命令行走手写主线跑通全链路（embedding 沿用当前配置）
 bun run demo <url>      # 可选：抓取一个静态网页（服务端渲染）
@@ -25,6 +26,8 @@ Web UI 含五个页面：问答（现代聊天式界面：会话历史、流式�
 前置条件：embedding 只支持 **本地 ONNX 模型**（`onnx`，默认）或 **API**（`cloud` / `ollama`），没有免模型的哈希向量入口。应用/UI 默认 `engine=llamaindex` + `onnx` 本地语义模型（需手动放模型，见下节）；生成默认 `extractive`（无需 key），存储默认 `orama`。配置全局共享于所有知识库。`demo` 固定用 `engine=handwritten` 演示手写主线，embedding 沿用当前配置，与 `server` 共享默认知识库目录 `data/kbs/默认知识库/`（索引与 Markdown 默认路径均由 `kb.ts` 的 `DEFAULT_KB_PATHS` 派生）。
 
 > 注意：请先 `bun run build` 再 `bun run server`；切换 embedding provider / 维度后须重建所有知识库索引。
+
+独立可执行版（`bun run compile`）：`release/` 下生成单文件后端 `minerva-server`，以及外置的 `dist/`（前端）、`node_modules/onnxruntime-web/dist`（WASM 资源与已改写的入口 JS）和 `data/`。`PROJECT_ROOT` 在编译产物下取可执行文件所在目录（可用 `APP_ROOT` 覆盖），把模型放到 `release/data/models/` 后执行 `cd release && ./minerva-server`；仅支持 WASM 后端，`node-cpu` 与图片模型原生依赖不随编译产物分发。
 
 ## 链路总览
 
