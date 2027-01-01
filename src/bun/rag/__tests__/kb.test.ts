@@ -70,7 +70,7 @@ describe("知识库目录生命周期", () => {
     const manager = createKnowledgeBaseManager(root);
     expect(manager.list()).toEqual([]);
     expect(manager.ensureDefault()).toEqual([DEFAULT_KB_NAME]);
-    expect(existsSync(path.join(root, DEFAULT_KB_NAME, "docs", "笔记"))).toBe(true);
+    expect(existsSync(path.join(root, DEFAULT_KB_NAME, "docs", "默认笔记本"))).toBe(true);
     expect(existsSync(path.join(root, DEFAULT_KB_NAME, "docs", "资料"))).toBe(true);
     const p = manager.paths(DEFAULT_KB_NAME);
     expect(p.indexFile).toBe(path.join(root, DEFAULT_KB_NAME, "kb.orama"));

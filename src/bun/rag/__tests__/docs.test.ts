@@ -164,6 +164,18 @@ describe("docs 存储", () => {
     });
   });
 
+  test("旧库沿用「笔记」目录，且「资料」始终排在最前", async () => {
+    const store = createDocsStore({ dir: docsDir });
+    await store.createNotebook("笔记");
+    await store.createNotebook("资料");
+    await store.createNotebook("测试1");
+    expect(await store.listNotebooks()).toEqual(["资料", "笔记", "测试1"]);
+
+    const created = await store.write({ title: "旧库笔记", content: "正文" });
+    expect(created.name).toBe("笔记/旧库笔记.md");
+    expect(await store.listNotebooks()).toEqual(["资料", "笔记", "测试1"]);
+  });
+
   test("拒绝路径穿越与非法文件名", async () => {
     const store = createDocsStore({ dir: docsDir });
     for (const bad of [
@@ -182,11 +194,14 @@ describe("docs 存储", () => {
     await expect(store.read("missing.md")).rejects.toMatchObject({ code: "DOC_NOT_FOUND" });
   });
 
-  test("新建笔记写入笔记目录，buildDocument 用 front matter 的 id 构造 Document", async () => {
+  test("新建笔记写入默认笔记本目录，资料排在最前，buildDocument 用 front matter 的 id 构造 Document", async () => {
     const store = createDocsStore({ dir: docsDir });
+    await store.createNotebook("资料");
+    await store.createNotebook("自定义");
     const created = await store.write({ title: "本地笔记", content: "# 本地笔记\n\n自行编写\n" });
-    expect(created.name).toBe("笔记/本地笔记.md");
-    expect(created.folder).toBe("笔记");
+    expect(created.name).toBe("默认笔记本/本地笔记.md");
+    expect(created.folder).toBe("默认笔记本");
+    expect(await store.listNotebooks()).toEqual(["资料", "默认笔记本", "自定义"]);
     expect(created.id).toMatch(/^[0-9a-f]{8}$/);
     expect(created.url).toBe("");
     expect(created.synced).toBe(false);
@@ -208,22 +223,22 @@ describe("docs 存储", () => {
       names.push((await store.write({ content: "" })).name);
     }
     expect(names).toEqual([
-      "笔记/未命名文档.md",
-      "笔记/未命名文档1.md",
-      "笔记/未命名文档2.md",
+      "默认笔记本/未命名文档.md",
+      "默认笔记本/未命名文档1.md",
+      "默认笔记本/未命名文档2.md",
     ]);
 
     const a = await store.write({ title: "重复标题", content: "A" });
     const b = await store.write({ title: "重复标题", content: "B" });
-    expect(a.name).toBe("笔记/重复标题.md");
-    expect(b.name).toBe("笔记/重复标题1.md");
+    expect(a.name).toBe("默认笔记本/重复标题.md");
+    expect(b.name).toBe("默认笔记本/重复标题1.md");
     expect((await store.list()).length).toBe(5);
   });
 
   test("编辑器保存时按标题重命名磁盘文件，冲突编号且保留 id", async () => {
     const store = createDocsStore({ dir: docsDir });
     const created = await store.write({ title: "原始标题", content: "正文 A" });
-    expect(created.name).toBe("笔记/原始标题.md");
+    expect(created.name).toBe("默认笔记本/原始标题.md");
     const other = await store.write({ title: "目标标题", content: "正文 B" });
 
     // 标题改为已存在的文件名时自动追加编号
@@ -232,7 +247,7 @@ describe("docs 存储", () => {
       title: "目标标题",
       content: "正文 A 已编辑",
     });
-    expect(renamed.name).toBe("笔记/目标标题1.md");
+    expect(renamed.name).toBe("默认笔记本/目标标题1.md");
     expect(renamed.id).toBe(created.id);
     expect(renamed.title).toBe("目标标题");
     expect(renamed.content).toBe("正文 A 已编辑\n");
@@ -248,8 +263,8 @@ describe("docs 存储", () => {
     // markSynced 不传标题，不应触发改名
     await store.markSynced(renamed.name);
     expect((await store.list()).map((d) => d.name).sort()).toEqual([
-      "笔记/目标标题.md",
-      "笔记/目标标题1.md",
+      "默认笔记本/目标标题.md",
+      "默认笔记本/目标标题1.md",
     ]);
   });
 

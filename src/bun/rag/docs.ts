@@ -1,7 +1,7 @@
 /**
- * Markdown 文档存储：默认知识库 data/kbs/<默认知识库>/docs/{笔记,资料}/*.md 与历史根目录 *.md 的唯一入口。
+ * Markdown 文档存储：默认知识库 data/kbs/<默认知识库>/docs/{默认笔记本,资料}/*.md 与历史根目录 *.md 的唯一入口。
  *
- * - 新文档按来源分目录：用户笔记写入 `笔记/`，网页抓取写入 `资料/`，文件名 `<安全标题>.md`，
+ * - 新文档按来源分目录：用户笔记写入 `默认笔记本/`（旧库沿用 `笔记/`），网页抓取写入 `资料/`，文件名 `<安全标题>.md`，
  *   同名冲突在扩展名前追加 1、2、3…，不再附加 documentId 前缀；
  * - 历史根目录 `<8位id>-<标题>.md` 仍可读写删，不自动迁移；
  * - 文件头用逐行 key/value（不引 YAML 解析器）保存 id/title/url/fetchedAt/syncedHash；
@@ -20,11 +20,20 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { DEFAULT_KB_PATHS } from "./kb";
+import {
+  DEFAULT_KB_PATHS,
+  DEFAULT_NOTEBOOK,
+  LEGACY_NOTEBOOK,
+  SCRAPED_NOTEBOOK,
+} from "./kb";
 import type { DocDetail, DocFolder, DocMeta, Document } from "./types";
 
-/** 默认笔记本：用户笔记与网页抓取各自有固定默认目录，同时允许任意自定义笔记本 */
-const DEFAULT_NOTEBOOKS: readonly string[] = ["笔记", "资料"];
+/** 默认笔记本排序优先级：资料置顶，其后是默认笔记本与旧库遗留的「笔记」 */
+const PRIORITY_NOTEBOOKS: readonly string[] = [
+  SCRAPED_NOTEBOOK,
+  DEFAULT_NOTEBOOK,
+  LEGACY_NOTEBOOK,
+];
 
 export type DocsErrorCode =
   | "INVALID_DOC_NAME"
@@ -95,13 +104,28 @@ export function listNotebooks(dir: string): string[] {
     .filter((entry) => entry.isDirectory() && isValidNotebookName(entry.name))
     .map((entry) => entry.name);
   return names.sort((a, b) => {
-    const ai = DEFAULT_NOTEBOOKS.indexOf(a);
-    const bi = DEFAULT_NOTEBOOKS.indexOf(b);
+    const ai = PRIORITY_NOTEBOOKS.indexOf(a);
+    const bi = PRIORITY_NOTEBOOKS.indexOf(b);
     if (ai !== -1 || bi !== -1) {
-      return (ai === -1 ? Number.MAX_SAFE_INTEGER : ai) - (bi === -1 ? Number.MAX_SAFE_INTEGER : bi);
+      return (
+        (ai === -1 ? Number.MAX_SAFE_INTEGER : ai) -
+        (bi === -1 ? Number.MAX_SAFE_INTEGER : bi)
+      );
     }
     return a.localeCompare(b, "zh-CN");
   });
+}
+
+/** 新建本地笔记的默认目录：新库用「默认笔记本」，旧库若只有「笔记」则继续写入「笔记」 */
+function defaultNoteFolder(dir: string): string {
+  const existing = listNotebooks(dir);
+  const hasLegacy = existing.some(
+    (name) => name.toLowerCase() === LEGACY_NOTEBOOK.toLowerCase(),
+  );
+  const hasDefault = existing.some(
+    (name) => name.toLowerCase() === DEFAULT_NOTEBOOK.toLowerCase(),
+  );
+  return hasLegacy && !hasDefault ? LEGACY_NOTEBOOK : DEFAULT_NOTEBOOK;
 }
 
 export interface DocsStoreOptions {
@@ -398,8 +422,8 @@ export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
       const folder =
         input.folder === undefined
           ? input.url
-            ? "资料"
-            : "笔记"
+            ? SCRAPED_NOTEBOOK
+            : defaultNoteFolder(dir)
           : validateNotebookName(input.folder);
       // 允许向尚不存在的自定义笔记本直接写入（自动创建目录）
       mkdirSync(path.join(dir, folder), { recursive: true });
@@ -503,10 +527,10 @@ export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
 
     async saveScraped(doc, markdown) {
       ensureDir();
-      const existing = findFileForId(doc.id, "资料");
+      const existing = findFileForId(doc.id, SCRAPED_NOTEBOOK);
       const detail = await writeDoc({
         ...(existing ? { name: existing } : {}),
-        folder: "资料",
+        folder: SCRAPED_NOTEBOOK,
         id: doc.id,
         title: doc.title,
         url: doc.url,

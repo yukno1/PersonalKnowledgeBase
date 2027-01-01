@@ -5,6 +5,7 @@ import {
   Database,
   EllipsisVertical,
   Folder,
+  Globe,
   Pencil,
   Plus,
   Trash2,
@@ -162,7 +163,12 @@ export default function KbSidebar({
                 title={item.name}
                 className="min-w-0 flex-1 flex items-center gap-2 pl-3 py-2.5 text-left text-[13px] font-semibold"
               >
-                <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+                {/* 资料来自网页抓取，用地球图标并着色，与本地笔记本的文件夹图标区分 */}
+                {item.name === "资料" ? (
+                  <Globe className="size-3.5 shrink-0 text-primary" />
+                ) : (
+                  <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+                )}
                 <span className="min-w-0 flex-1 truncate">{item.name}</span>
                 <span className="shrink-0 text-[11px] font-normal text-muted-foreground">
                   {item.count}

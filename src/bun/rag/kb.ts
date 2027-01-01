@@ -4,7 +4,7 @@
  * 每个知识库文件夹镜像原有单库结构：
  *   data/kbs/<知识库名称>/
  *     ├── kb.orama            该知识库独立的向量索引（相当于一个集合）
- *     └── docs/{笔记,资料}/*.md
+ *     └── docs/{默认笔记本,资料}/*.md（旧库保留「笔记」）
  *
  * 安全：所有名称都经过 Windows 文件名校验，路径解析后强制限定在根目录的直接子层。
  */
@@ -14,6 +14,11 @@ import { projectPath } from "./paths";
 
 export const DEFAULT_KB_NAME = "默认知识库";
 export const DEFAULT_KB_ROOT = projectPath("data/kbs");
+
+/** 默认笔记本名称：资料存网页抓取，默认笔记本存本地新建笔记；旧库沿用「笔记」 */
+export const SCRAPED_NOTEBOOK = "资料";
+export const DEFAULT_NOTEBOOK = "默认笔记本";
+export const LEGACY_NOTEBOOK = "笔记";
 
 /** 默认知识库路径：demo 与 docs/orama-store 的缺省路径都从这里派生（SSOT） */
 export const DEFAULT_KB_PATHS: KbPaths = {
@@ -51,7 +56,7 @@ export interface KnowledgeBaseManager {
   ensureDefault(): string[];
   /** 解析并校验某个知识库的磁盘路径 */
   paths(name: unknown): KbPaths;
-  /** 新建知识库及其 docs/{笔记,资料} 目录 */
+  /** 新建知识库及其 docs/{默认笔记本,资料} 目录 */
   create(name: unknown): string;
   /** 重命名知识库文件夹 */
   rename(from: unknown, to: unknown): string;
@@ -127,8 +132,8 @@ export function createKnowledgeBaseManager(root = DEFAULT_KB_ROOT): KnowledgeBas
     if (findExisting(clean)) throw new KbError("KB_EXISTS", `知识库「${clean}」已存在`);
     const p = paths(clean);
     mkdirSync(p.docsDir, { recursive: true });
-    mkdirSync(path.join(p.docsDir, "笔记"), { recursive: true });
-    mkdirSync(path.join(p.docsDir, "资料"), { recursive: true });
+    mkdirSync(path.join(p.docsDir, DEFAULT_NOTEBOOK), { recursive: true });
+    mkdirSync(path.join(p.docsDir, SCRAPED_NOTEBOOK), { recursive: true });
     return clean;
   }
 
