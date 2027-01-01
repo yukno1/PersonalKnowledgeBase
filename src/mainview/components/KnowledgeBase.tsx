@@ -40,6 +40,13 @@ import {
   HoverCardTrigger,
 } from "@/mainview/components/ui/hover-card";
 import { Input } from "@/mainview/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/mainview/components/ui/select";
 import type {
   Chunk,
   KnowledgeBaseInfo,
@@ -128,6 +135,18 @@ export default function KnowledgeBase({
   const [nbDeleteOpen, setNbDeleteOpen] = useState(false);
   const [nbDeleting, setNbDeleting] = useState(false);
   const [nbDeleteError, setNbDeleteError] = useState<string | null>(null);
+  const [nbImportOpen, setNbImportOpen] = useState(false);
+  const [nbImportKb, setNbImportKb] = useState("");
+  const [nbImportNotebooks, setNbImportNotebooks] = useState<NotebookInfo[]>(
+    [],
+  );
+  const [nbImportFrom, setNbImportFrom] = useState("");
+  const [nbImportName, setNbImportName] = useState("");
+  const [nbImportLoading, setNbImportLoading] = useState(false);
+  const [nbImporting, setNbImporting] = useState(false);
+  const [nbImportError, setNbImportError] = useState<string | null>(null);
+
+  const otherKbs = kbs.filter((item) => item.name !== kb);
 
   const docs = useDocsPanel({
     kb,
@@ -240,6 +259,57 @@ export default function KnowledgeBase({
     }
   }
 
+  // 导入笔记本弹窗：切换来源知识库时加载其笔记本列表
+  useEffect(() => {
+    if (!nbImportOpen || !nbImportKb) {
+      setNbImportNotebooks([]);
+      setNbImportFrom("");
+      return;
+    }
+    let cancelled = false;
+    setNbImportLoading(true);
+    setNbImportError(null);
+    api
+      .notebooks(nbImportKb)
+      .then((list) => {
+        if (cancelled) return;
+        setNbImportNotebooks(list);
+        setNbImportFrom(list[0]?.name ?? "");
+        setNbImportName(list[0]?.name ?? "");
+      })
+      .catch((e) => {
+        if (!cancelled)
+          setNbImportError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setNbImportLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nbImportOpen, nbImportKb]);
+
+  async function handleNotebookImport() {
+    if (!nbImportKb || !nbImportFrom) return;
+    setNbImporting(true);
+    setNbImportError(null);
+    try {
+      await api.importNotebook(
+        nbImportKb,
+        nbImportFrom,
+        nbImportName.trim() || nbImportFrom,
+        kb,
+      );
+      setNbImportOpen(false);
+      await fetchNotebooks();
+      onChanged();
+    } catch (e) {
+      setNbImportError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setNbImporting(false);
+    }
+  }
+
   async function handleNotebookRename() {
     setNbRenaming(true);
     setNbRenameError(null);
@@ -315,6 +385,13 @@ export default function KnowledgeBase({
           setNbCreateName("");
           setNbCreateError(null);
           setNbCreateOpen(true);
+        }}
+        onNotebookImport={() => {
+          setNbImportError(null);
+          setNbImportKb(otherKbs[0]?.name ?? "");
+          setNbImportFrom("");
+          setNbImportName("");
+          setNbImportOpen(true);
         }}
         onNotebookRename={(name) => {
           setNbAction(name);
@@ -774,6 +851,112 @@ export default function KnowledgeBase({
               onClick={() => void handleNotebookCreate()}
             >
               {nbCreating ? "创建中…" : "创建"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={nbImportOpen} onOpenChange={setNbImportOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>导入笔记本</DialogTitle>
+            <DialogDescription>
+              从其他知识库复制一个笔记本及其中的 Markdown
+              文档到当前知识库「{kb}」。同名笔记本会直接合并，同名文档会在名称末尾追加数字；导入的文档会分配新的
+              ID，并需要在当前知识库重新入库。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                来源知识库
+              </span>
+              <Select
+                value={nbImportKb}
+                onValueChange={(v) => {
+                  setNbImportKb(v);
+                  setNbImportError(null);
+                }}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="选择知识库" />
+                </SelectTrigger>
+                <SelectContent>
+                  {otherKbs.map((item) => (
+                    <SelectItem key={item.name} value={item.name}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                来源笔记本
+              </span>
+              <Select
+                value={nbImportFrom}
+                onValueChange={(v) => {
+                  setNbImportFrom(v);
+                  setNbImportName(v);
+                  setNbImportError(null);
+                }}
+                disabled={
+                  nbImportLoading || nbImportNotebooks.length === 0
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue
+                    placeholder={
+                      nbImportLoading
+                        ? "加载中…"
+                        : nbImportNotebooks.length === 0
+                          ? "该知识库没有笔记本"
+                          : "选择笔记本"
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {nbImportNotebooks.map((item) => (
+                    <SelectItem key={item.name} value={item.name}>
+                      {item.name}（{item.count} 篇）
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                导入为
+              </span>
+              <Input
+                value={nbImportName}
+                onChange={(e) => setNbImportName(e.target.value)}
+                onKeyDown={(e) =>
+                  e.key === "Enter" &&
+                  !nbImporting &&
+                  nbImportFrom &&
+                  void handleNotebookImport()
+                }
+                placeholder="目标笔记本名称"
+                maxLength={64}
+              />
+            </div>
+          </div>
+          {nbImportError && (
+            <Alert variant="destructive">
+              <AlertDescription>{nbImportError}</AlertDescription>
+            </Alert>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setNbImportOpen(false)}>
+              取消
+            </Button>
+            <Button
+              disabled={nbImporting || !nbImportKb || !nbImportFrom}
+              onClick={() => void handleNotebookImport()}
+            >
+              {nbImporting ? "导入中…" : "导入"}
             </Button>
           </DialogFooter>
         </DialogContent>

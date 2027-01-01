@@ -155,6 +155,16 @@ export interface DocsStore {
   listNotebooks(): Promise<string[]>;
   /** 新建空笔记本 */
   createNotebook(name: unknown): Promise<string>;
+  /**
+   * 从另一个知识库的 docs 目录导入笔记本（复制其中的 Markdown 文档）。
+   * 目标库已有同名笔记本时合并进该笔记本；同名文档在文件名末尾追加 1、2、3…
+   * 导入的文档会分配新的 id 且标记为未同步，避免与目标库已有索引冲突。
+   */
+  importNotebook(
+    sourceDir: string,
+    sourceNotebook: unknown,
+    targetName?: unknown,
+  ): Promise<{ name: string; docs: string[] }>;
   /** 重命名笔记本文件夹（其中文档随文件夹一起移动） */
   renameNotebook(from: unknown, to: unknown): Promise<string>;
   /** 删除空笔记本；非空时拒绝 */
@@ -473,6 +483,135 @@ export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
     return clean;
   }
 
+  async function importNotebook(
+    sourceDir: string,
+    sourceNotebook: unknown,
+    targetName?: unknown,
+  ): Promise<{ name: string; docs: string[] }> {
+    ensureDir();
+    const sourceInput = validateNotebookName(sourceNotebook);
+    const sourceRoot = path.resolve(sourceDir);
+    const sourceExisting = listNotebooks(sourceRoot).find(
+      (item) => item.toLowerCase() === sourceInput.toLowerCase(),
+    );
+    if (!sourceExisting) {
+      throw new DocsError(
+        "NOTEBOOK_NOT_FOUND",
+        `来源笔记本「${sourceInput}」不存在`,
+      );
+    }
+    const requested = validateNotebookName(targetName ?? sourceExisting);
+    // 同名笔记本不冲突：直接合并进已有笔记本目录
+    const existingNotebook = findExistingNotebook(requested);
+    const name = existingNotebook ?? requested;
+
+    const srcFolder = path.join(sourceRoot, sourceExisting);
+    const dstFolder = path.join(dir, name);
+    const usedIds = new Set<string>();
+    const usedFiles = new Set<string>();
+    const usedTitles = new Set<string>();
+    for (const existing of listDocFiles(dir)) {
+      usedFiles.add(existing.toLowerCase());
+      const { fm } = parseDoc(readFileSync(resolveSafe(dir, existing), "utf8"));
+      if (fm.id) usedIds.add(fm.id);
+      const folder = existing.includes("/") ? existing.split("/")[0] : null;
+      if (folder?.toLowerCase() === name.toLowerCase() && fm.title) {
+        usedTitles.add(fm.title.toLowerCase());
+      }
+    }
+
+    /** 目标文件夹内标题重名时在末尾追加 1、2、3…；返回唯一标题与对应文件名 */
+    function uniqueTarget(
+      file: string,
+      rawTitle: string,
+    ): { title: string; file: string } {
+      const baseTitle = rawTitle.trim() || file.replace(/\.md$/, "");
+      let title = baseTitle;
+      let titleSuffix = 1;
+      const titleChanged = () => title !== baseTitle;
+      while (usedTitles.has(title.toLowerCase())) {
+        title = `${baseTitle}${titleSuffix}`;
+        titleSuffix += 1;
+      }
+      usedTitles.add(title.toLowerCase());
+
+      // 标题因重名改名时文件名跟随新标题，保证编辑页显示与文件名一致
+      const stem = titleChanged()
+        ? safeTitle(title)
+        : file.replace(/\.md$/, "");
+      let candidate = `${stem}.md`;
+      let fileSuffix = 1;
+      while (usedFiles.has(`${name}/${candidate}`.toLowerCase())) {
+        candidate = `${stem}${fileSuffix}.md`;
+        fileSuffix += 1;
+      }
+      return { title, file: candidate };
+    }
+
+    const imports = readdirSync(srcFolder, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isFile() &&
+          entry.name.endsWith(".md") &&
+          path.basename(entry.name) === entry.name,
+      )
+      .map((entry) => entry.name)
+      .sort();
+    const createdFolder = !existsSync(dstFolder);
+    mkdirSync(dstFolder, { recursive: true });
+    if (imports.length === 0) return { name, docs: [] };
+
+    const docs: string[] = [];
+    const written: string[] = [];
+    try {
+      for (const file of imports) {
+        const srcFile = resolveSafe(
+          sourceRoot,
+          `${sourceExisting}/${file}`,
+        );
+        const stat = statSync(srcFile);
+        const { fm, body } = parseDoc(readFileSync(srcFile, "utf8"));
+        let id = "";
+        do {
+          id = randomBytes(4).toString("hex");
+        } while (usedIds.has(id));
+        usedIds.add(id);
+        const target = uniqueTarget(
+          file,
+          fm.title || file.replace(/\.md$/, ""),
+        );
+        usedFiles.add(`${name}/${target.file}`.toLowerCase());
+        const targetPath = path.join(dstFolder, target.file);
+        // 不带 syncedHash：导入文档在目标知识库尚未入库，需由用户显式同步
+        writeAtomic(
+          targetPath,
+          serializeDoc(
+            {
+              id,
+              title: target.title,
+              url: fm.url ?? "",
+              fetchedAt: fm.fetchedAt ?? stat.mtime.toISOString(),
+            },
+            body,
+          ),
+        );
+        written.push(targetPath);
+        docs.push(`${name}/${target.file}`);
+      }
+    } catch (err) {
+      for (const file of written) {
+        try {
+          unlinkSync(file);
+        } catch {
+          // 已回滚或未落盘
+        }
+      }
+      if (createdFolder) rmSync(dstFolder, { recursive: true, force: true });
+      throw err;
+    }
+    return { name, docs };
+  }
+
   async function renameNotebook(from: unknown, to: unknown): Promise<string> {
     ensureDir();
     const oldInput = validateNotebookName(from);
@@ -522,6 +661,7 @@ export function createDocsStore(options: DocsStoreOptions = {}): DocsStore {
     delete: deleteDoc,
     listNotebooks: notebookList,
     createNotebook,
+    importNotebook,
     renameNotebook,
     deleteNotebook,
 

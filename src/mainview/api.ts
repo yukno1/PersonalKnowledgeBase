@@ -143,6 +143,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name }),
     }, kb),
+  importNotebook: (
+    fromKb: string,
+    fromNotebook: string,
+    name?: string,
+    kb?: string,
+  ) =>
+    request<{ name: string; count: number }>("/api/notebooks/import", {
+      method: "POST",
+      body: JSON.stringify({
+        fromKb,
+        fromNotebook,
+        ...(name ? { name } : {}),
+      }),
+    }, kb),
   renameNotebook: (from: string, to: string, kb?: string) =>
     request<{ name: string }>("/api/notebooks/rename", {
       method: "POST",

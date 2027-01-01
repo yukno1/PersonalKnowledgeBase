@@ -227,6 +227,7 @@ function isExclusive(req: Request, path: string): boolean {
   return (
     (path === "/api/config" && req.method === "POST") ||
     (path === "/api/notebooks" && req.method === "POST") ||
+    (path === "/api/notebooks/import" && req.method === "POST") ||
     (path === "/api/notebooks/rename" && req.method === "POST") ||
     (path.startsWith("/api/notebooks/") && req.method === "DELETE") ||
     (path === "/api/kbs" && req.method === "POST") ||
@@ -501,6 +502,31 @@ async function route(req: Request, path: string, url: URL): Promise<Response> {
         const created = await ctx.docs.createNotebook(body.name);
         catalog.resyncDocs(name);
         return json({ name: created });
+      }
+
+      if (path === "/api/notebooks/import" && req.method === "POST") {
+        const body = (await req.json()) as {
+          fromKb?: string;
+          fromNotebook?: string;
+          name?: string;
+        };
+        if (!body.fromKb || !body.fromNotebook) {
+          return json({ error: "缺少来源知识库或来源笔记本" }, 400);
+        }
+        const sourceName = findKb(body.fromKb);
+        const imported = await ctx.docs.importNotebook(
+          kbManager.paths(sourceName).docsDir,
+          body.fromNotebook,
+          body.name,
+        );
+        catalog.resyncDocs(name);
+        // 与新建文档一致：自动同步模式下导入后立即入库
+        if (config.docs.syncMode === "auto") {
+          for (const docName of imported.docs) {
+            await reingestDoc(name, docName, ctx);
+          }
+        }
+        return json({ name: imported.name, count: imported.docs.length });
       }
 
       if (path === "/api/notebooks/rename" && req.method === "POST") {

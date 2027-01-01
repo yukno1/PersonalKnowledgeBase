@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   EllipsisVertical,
+  FolderInput,
   Globe,
   Library,
   NotebookPen,
@@ -53,6 +54,7 @@ export default function KbSidebar({
   onKbDelete,
   onNotebookSelect,
   onNotebookCreate,
+  onNotebookImport,
   onNotebookRename,
   onNotebookDelete,
   docsSidebar,
@@ -72,6 +74,7 @@ export default function KbSidebar({
   onKbDelete: (name: string) => void;
   onNotebookSelect: (name: string) => void;
   onNotebookCreate: () => void;
+  onNotebookImport: () => void;
   onNotebookRename: (name: string) => void;
   onNotebookDelete: (name: string) => void;
   docsSidebar: ReactNode;
@@ -260,20 +263,32 @@ export default function KbSidebar({
           </Tooltip>
         )}
         {level === "notebooks" && (
-          <Tooltip>
-            <TooltipTrigger asChild>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon-sm"
-                onClick={onNotebookCreate}
                 className="text-primary hover:text-primary"
-                aria-label="新建笔记本"
+                aria-label="新建或导入笔记本"
+                title="新建或导入笔记本"
               >
                 <Plus />
               </Button>
-            </TooltipTrigger>
-            <TooltipContent side="left">新建笔记本</TooltipContent>
-          </Tooltip>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={4}>
+              <DropdownMenuItem onSelect={() => onNotebookCreate()}>
+                <Plus />
+                新建笔记本
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => onNotebookImport()}
+                disabled={!kbs.some((item) => item.name !== kb)}
+              >
+                <FolderInput />
+                导入笔记本
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </div>
 

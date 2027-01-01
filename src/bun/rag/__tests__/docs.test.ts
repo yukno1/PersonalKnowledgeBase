@@ -3,7 +3,7 @@
  * 隔离：所有文件读写都在临时目录，绝不碰生产 data/docs 与 data/kb.orama。
  */
 import { describe, expect, test, beforeAll, beforeEach, afterAll } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDocsStore, contentHash, DocsError } from "../docs";
@@ -162,6 +162,78 @@ describe("docs 存储", () => {
     await expect(store.deleteNotebook("不存在")).rejects.toMatchObject({
       code: "NOTEBOOK_NOT_FOUND",
     });
+  });
+
+  test("笔记本导入：复制其他知识库的文档，分配新 id 且标记未同步", async () => {
+    const sourceDir = path.join(tempDir, `source-${++caseNo}`);
+    const targetDir = path.join(tempDir, `target-${++caseNo}`);
+    const source = createDocsStore({ dir: sourceDir });
+    const target = createDocsStore({ dir: targetDir });
+    const saved = await source.saveScraped(
+      makeDoc({ id: "1234abcd", title: "文章" }),
+      "# 文章\n\n正文\n",
+    );
+    await source.createNotebook("Java 基础");
+    await source.write({
+      folder: "Java 基础",
+      title: "集合",
+      content: "集合正文",
+    });
+
+    const first = await target.importNotebook(sourceDir, "Java 基础");
+    expect(first.name).toBe("Java 基础");
+    expect(first.docs).toEqual(["Java 基础/集合.md"]);
+    const imported = (await target.list())[0]!;
+    expect(imported.name).toBe("Java 基础/集合.md");
+    expect(imported.title).toBe("集合");
+    expect(imported.synced).toBe(false);
+    const raw = readFileSync(path.join(targetDir, imported.name), "utf8");
+    expect(raw).not.toContain("syncedHash:");
+    expect((await target.read(imported.name)).content).toBe("集合正文\n");
+
+    // 目标库已有同名笔记本时合并进去，同名文档在末尾追加数字
+    const merged = await target.importNotebook(sourceDir, "Java 基础");
+    expect(merged.name).toBe("Java 基础");
+    expect(merged.docs).toEqual(["Java 基础/集合1.md"]);
+    const copies = (await target.list()).filter(
+      (d) => d.folder === "Java 基础",
+    );
+    expect(copies.map((d) => d.name).sort()).toEqual([
+      "Java 基础/集合.md",
+      "Java 基础/集合1.md",
+    ]);
+    const copy = copies.find((d) => d.name === "Java 基础/集合1.md")!;
+    expect(copy.id).not.toBe(imported.id);
+    expect(copy.title).toBe("集合1");
+    expect(copy.synced).toBe(false);
+    const mergedDoc = await target.read("Java 基础/集合1.md");
+    expect(mergedDoc.title).toBe("集合1");
+    expect(mergedDoc.content).toBe("集合正文\n");
+
+    // 再次导入继续递增编号，不覆盖已有文件
+    const third = await target.importNotebook(sourceDir, "Java 基础", "Java 副本");
+    expect(third.name).toBe("Java 副本");
+    const fourth = await target.importNotebook(sourceDir, "Java 基础");
+    expect(fourth.docs).toEqual(["Java 基础/集合2.md"]);
+    expect((await target.read("Java 基础/集合2.md")).title).toBe("集合2");
+
+    await expect(
+      target.importNotebook(sourceDir, "不存在"),
+    ).rejects.toMatchObject({ code: "NOTEBOOK_NOT_FOUND" });
+    await expect(
+      target.importNotebook(sourceDir, "../x"),
+    ).rejects.toMatchObject({ code: "INVALID_NOTEBOOK_NAME" });
+    await expect(
+      target.importNotebook(sourceDir, "Java 基础", "../y"),
+    ).rejects.toMatchObject({ code: "INVALID_NOTEBOOK_NAME" });
+
+    // 资料笔记本连同抓取文档一起导入
+    const scraped = await target.importNotebook(sourceDir, "资料");
+    expect(scraped.docs).toEqual(["资料/文章.md"]);
+    const copied = await target.read("资料/文章.md");
+    expect(copied.id).not.toBe(saved.id);
+    expect(copied.synced).toBe(false);
+    expect(copied.content).toBe(saved.content);
   });
 
   test("旧库沿用「笔记」目录，且「资料」始终排在最前", async () => {
