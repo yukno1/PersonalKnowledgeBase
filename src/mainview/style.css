@@ -91,6 +91,19 @@ html, body, #root {
   background: var(--chrome-bg);
 }
 
+/* 自定义抬头兼作窗口拖动区；左内边距避开 macOS 红黄绿按钮（titlebar-area-x 约 78px） */
+.app-shell > .chrome-titlebar {
+  padding-left: max(0.75rem, env(titlebar-area-x, 0px));
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.app-shell > .chrome-titlebar button,
+.app-shell > .chrome-titlebar [role="button"] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
 body {
   margin: 0;
   background: var(--background);

@@ -219,9 +219,10 @@ data/models/onnx-community/laya-onnx/
 
 - `src/mainview/style.css`：`:root` 定义 `--chrome-bg: #202020`；`.chrome-dark`（抬头与侧栏）用 `--background: var(--chrome-bg)` 局部覆盖 shadcn token；`.app-shell` 用同一变量作为应用外壳底色。
 - `src/mainview/App.tsx`：根容器为 `app-shell h-screen flex flex-col`，右侧主内容容器为 `rounded-tl-xl overflow-hidden bg-background`（`bg-background` 为浅色），倒角处透出深色外壳。
-- `src/electron/main.cjs`：`titleBarOverlay` 使用 `color: "#202020"`、`symbolColor: "#e5e7eb"`、`height: 30`。高度比 32px 深色抬头略矮，避免 Windows 原生覆盖层底边在右侧窗口按钮下方多出 1px 黑边。
+- `src/electron/main.cjs`：Windows/Linux 的 `titleBarOverlay` 使用 `color: "#202020"`、`symbolColor: "#e5e7eb"`、`height: 30`。高度比 32px 深色抬头略矮，避免 Windows 原生覆盖层底边在右侧窗口按钮下方多出 1px 黑边；macOS 使用 `titleBarOverlay: true`，仅开启 Window Controls Overlay 安全区变量，红黄绿按钮仍由系统绘制。
+- `src/mainview/style.css`：`.app-shell > .chrome-titlebar` 用 `padding-left: max(0.75rem, env(titlebar-area-x, 0px))` 避开 macOS 左上角红黄绿按钮（约 78px），并设置 `app-region: drag` 使深色抬头可拖动窗口；网页端回退为 12px 内边距且不受影响。
 
-**回归注意**：不要把根容器 `.app-shell` 改成 `bg-background`（浅色），否则浅色主内容与背景同色，左上角倒角会「消失」；也不要把 `titleBarOverlay.height` 调回 32，否则右上角会复现黑边。
+**回归注意**：不要把根容器 `.app-shell` 改成 `bg-background`（浅色），否则浅色主内容与背景同色，左上角倒角会「消失」；也不要把 Windows 的 `titleBarOverlay.height` 调回 32，否则右上角会复现黑边；macOS 不要去掉 `titleBarOverlay`，否则 `env(titlebar-area-x)` 失效、抬头文字会与红黄绿按钮重叠。
 
 ## 项目结构补充
 

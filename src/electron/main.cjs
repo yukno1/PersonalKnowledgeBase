@@ -160,14 +160,18 @@ function createWindow() {
     minHeight: 600,
     title: "RAG 学习工作台",
     // 深色覆盖标题栏：与侧边栏同色无缝衔接，彻底消除抬头与侧边栏之间的分界线；
-    // 最小化/最大化/关闭按钮仍由系统标题栏覆盖层提供，无需自定义 IPC
+    // Windows/Linux 由 titleBarOverlay 绘制最小化/最大化/关闭按钮；macOS 保留原生红黄绿按钮，
+    // 开启 Window Controls Overlay 以向渲染层暴露 env(titlebar-area-x) 安全区，避免抬头文字与按钮重叠
     titleBarStyle: "hidden",
-    titleBarOverlay: {
-      color: "#202020",
-      symbolColor: "#e5e7eb",
-      // 比 32px 深色抬头略矮，避免 Windows 原生覆盖层底边在右侧窗口按钮下方多出 1px 黑边
-      height: 30,
-    },
+    titleBarOverlay:
+      process.platform === "darwin"
+        ? true
+        : {
+            color: "#202020",
+            symbolColor: "#e5e7eb",
+            // 比 32px 深色抬头略矮，避免 Windows 原生覆盖层底边在右侧窗口按钮下方多出 1px 黑边
+            height: 30,
+          },
     backgroundColor: "#202020",
     webPreferences: {
       nodeIntegration: false,
