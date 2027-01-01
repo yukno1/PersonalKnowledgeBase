@@ -13,7 +13,7 @@ bun run server          # 启动服务：http://localhost:3000 （浏览器打�
 
 bun run electron:dev    # 或：构建并启动 Electron 桌面窗口（需本机已安装 Bun）
 bun run electron        # 已有 dist/ 时直接启动桌面窗口
-bun run compile         # 编译独立可执行后端到 release/（可加 -- --target=bun-linux-x64 交叉编译）
+bun run compile         # 打包桌面应用到 release/Minerva.app（内置后端与模型）
 
 bun run demo            # 或：命令行走手写主线跑通全链路（embedding 沿用当前配置）
 bun run demo <url>      # 可选：抓取一个静态网页（服务端渲染）
@@ -27,7 +27,7 @@ Web UI 含五个页面：问答（现代聊天式界面：会话历史、流式�
 
 > 注意：请先 `bun run build` 再 `bun run server`；切换 embedding provider / 维度后须重建所有知识库索引。
 
-独立可执行版（`bun run compile`）：`release/` 下生成单文件后端 `minerva-server`，以及外置的 `dist/`（前端）、`node_modules/onnxruntime-web/dist`（WASM 资源与已改写的入口 JS）和 `data/`。`PROJECT_ROOT` 在编译产物下取可执行文件所在目录（可用 `APP_ROOT` 覆盖），把模型放到 `release/data/models/` 后执行 `cd release && ./minerva-server`；仅支持 WASM 后端，`node-cpu` 与图片模型原生依赖不随编译产物分发。
+桌面应用打包（`bun run compile`）：只产出 `release/Minerva.app`（Windows/Linux 为目录形式），复用本机已装 Electron，内置单文件后端与静态资源、ORT WASM 到 `Resources/backend`，`main.cjs` 在打包态直接 spawn 该后端。项目 `data/models/` 下的本地模型会一并打包；直接打开 `release/Minerva.app` 运行，运行时资源与内置模型同步到应用 userData，用户自定义模型仍放 `<userData>/data/models/`。仅支持当前平台与 WASM 后端，`node-cpu` 与图片模型原生依赖不随编译产物分发。
 
 ## 链路总览
 

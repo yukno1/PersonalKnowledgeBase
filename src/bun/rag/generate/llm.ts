@@ -2,13 +2,14 @@
  * LLM 提供者工厂 + 云端实现 + Ollama 实现。
  * 统一接口：chat（非流式）与 chatStream（流式，兼容 SSE / NDJSON）。
  */
+import { resolveCloudBaseUrl, resolveOllamaBaseUrl } from "../../../shared/provider-url";
 import type { AppConfig, ChatMessage, LLMProvider } from "../types";
 
 type LLMConfig = AppConfig["llm"];
 
 /** 云端 LLM：OpenAI 兼容 /chat/completions */
 function createCloudProvider(config: LLMConfig): LLMProvider {
-  const baseUrl = (config.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "");
+  const baseUrl = resolveCloudBaseUrl(config.baseUrl);
   const apiKey = config.apiKey ?? process.env.LLM_API_KEY ?? process.env.OPENAI_API_KEY ?? "";
 
   function body(messages: ChatMessage[], stream: boolean, maxTokens?: number) {
@@ -80,7 +81,7 @@ function createCloudProvider(config: LLMConfig): LLMProvider {
 
 /** Ollama LLM：/api/chat，流式返回 NDJSON */
 function createOllamaProvider(config: LLMConfig): LLMProvider {
-  const baseUrl = (config.baseUrl ?? "http://localhost:11434").replace(/\/$/, "");
+  const baseUrl = resolveOllamaBaseUrl(config.baseUrl);
   const model = config.model || "llama3.2";
 
   function ollamaMessages(messages: ChatMessage[]) {

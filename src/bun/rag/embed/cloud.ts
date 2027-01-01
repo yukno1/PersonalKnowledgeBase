@@ -2,12 +2,13 @@
  * 云端 Embedding：走 OpenAI 兼容的 /embeddings 接口。
  * 只要服务商兼容该格式（OpenAI / DeepSeek / 通义等），改 baseUrl + model 即可。
  */
+import { resolveCloudBaseUrl } from "../../../shared/provider-url";
 import type { AppConfig, EmbeddingProvider } from "../types";
 
 type EmbeddingConfig = AppConfig["embedding"];
 
 export function createCloudProvider(config: EmbeddingConfig): EmbeddingProvider {
-  const baseUrl = (config.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "");
+  const baseUrl = resolveCloudBaseUrl(config.baseUrl);
   const apiKey = config.apiKey ?? process.env.OPENAI_API_KEY ?? "";
 
   return {

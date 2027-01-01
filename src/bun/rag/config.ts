@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileExists, projectPath } from "./paths";
+import { resolveCloudBaseUrl, resolveOllamaBaseUrl } from "../../shared/provider-url";
 import type { AppConfig } from "./types";
 
 /**
@@ -144,6 +145,8 @@ function clampPositive(config: AppConfig): AppConfig {
       `[config] 忽略非法 embedding.onnxBackend=${String(config.embedding.onnxBackend)}，使用 ${onnxBackend}`,
     );
   }
+  const resolveBaseUrl = (p: string, baseUrl: string | undefined) =>
+    p === "ollama" ? resolveOllamaBaseUrl(baseUrl) : p === "cloud" ? resolveCloudBaseUrl(baseUrl) : baseUrl;
   return {
     ...config,
     engine: config.engine === "llamaindex" || config.engine === "handwritten" ? config.engine : DEFAULT_CONFIG.engine,
@@ -154,7 +157,12 @@ function clampPositive(config: AppConfig): AppConfig {
       ...config.embedding,
       provider,
       onnxBackend,
+      baseUrl: resolveBaseUrl(provider, config.embedding.baseUrl),
       dimension: Math.max(1, Math.floor(config.embedding.dimension) || DEFAULT_CONFIG.embedding.dimension),
+    },
+    llm: {
+      ...config.llm,
+      baseUrl: resolveBaseUrl(config.llm.provider, config.llm.baseUrl) ?? config.llm.baseUrl,
     },
     chunk: { ...config.chunk, size, overlap },
   };

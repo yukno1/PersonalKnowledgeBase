@@ -3,12 +3,13 @@
  * 免费、离线，但维度取决于模型（如 nomic-embed-text 为 768 维），
  * 切换模型/维度后需重建索引。
  */
+import { resolveOllamaBaseUrl } from "../../../shared/provider-url";
 import type { AppConfig, EmbeddingProvider } from "../types";
 
 type EmbeddingConfig = AppConfig["embedding"];
 
 export function createOllamaProvider(config: EmbeddingConfig): EmbeddingProvider {
-  const baseUrl = (config.baseUrl ?? "http://localhost:11434").replace(/\/$/, "");
+  const baseUrl = resolveOllamaBaseUrl(config.baseUrl);
   const model = config.model || "nomic-embed-text";
 
   return {

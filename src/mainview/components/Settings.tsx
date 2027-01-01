@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/mainview/components/ui/select";
+import { baseUrlForProvider } from "../../shared/provider-url";
 import type { AppConfig } from "../../shared/types";
 import { api } from "../api";
 
@@ -579,7 +580,11 @@ export default function Settings({
                             value={config.embedding.provider}
                             onChange={(v) =>
                               patch({
-                                embedding: { ...config.embedding, provider: v },
+                                embedding: {
+                                  ...config.embedding,
+                                  provider: v,
+                                  baseUrl: baseUrlForProvider(v, config.embedding.baseUrl),
+                                },
                               })
                             }
                             options={EMBEDDING_PROVIDERS}
@@ -643,7 +648,13 @@ export default function Settings({
                       <ConfigSelect
                         value={config.llm.provider}
                         onChange={(v) =>
-                          patch({ llm: { ...config.llm, provider: v } })
+                          patch({
+                            llm: {
+                              ...config.llm,
+                              provider: v,
+                              baseUrl: baseUrlForProvider(v, config.llm.baseUrl),
+                            },
+                          })
                         }
                         options={LLM_PROVIDERS}
                       />

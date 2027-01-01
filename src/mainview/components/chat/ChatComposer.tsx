@@ -16,6 +16,7 @@ import {
 } from "@/mainview/components/ui/dropdown-menu";
 import { Input } from "@/mainview/components/ui/input";
 import { cn } from "@/mainview/lib/utils";
+import { baseUrlForProvider } from "../../../shared/provider-url";
 import type { AppConfig, KnowledgeBaseInfo } from "../../../shared/types";
 import KbSelect from "../kb/KbSelect";
 
@@ -125,7 +126,13 @@ export default function ChatComposer({
               LLM_PROVIDERS.map((p) => (
                 <DropdownMenuItem
                   key={p}
-                  onSelect={() => onLlmChange({ ...config.llm, provider: p })}
+                  onSelect={() =>
+                    onLlmChange({
+                      ...config.llm,
+                      provider: p,
+                      baseUrl: baseUrlForProvider(p, config.llm.baseUrl),
+                    })
+                  }
                 >
                   <Check
                     className={cn(

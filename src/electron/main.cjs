@@ -18,11 +18,20 @@ const os = require("node:os");
 const path = require("node:path");
 const fs = require("node:fs");
 
+// 从 Finder 启动或启动终端已关闭时，stdout/stderr 可能已断开（EPIPE/EBADF），
+// 日志写入失败不应终止主进程
+process.stdout.on("error", () => {});
+process.stderr.on("error", () => {});
+
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "127.0.0.1";
 const BASE_URL = `http://${HOST}:${PORT}`;
 const PROJECT_ROOT = path.resolve(__dirname, "..", "..");
 const SERVER_SCRIPT = path.join(PROJECT_ROOT, "src", "bun", "server.ts");
+const IS_PACKAGED = app.isPackaged;
+const SERVER_BIN_NAME = process.platform === "win32" ? "minerva-server.exe" : "minerva-server";
+const PACKAGED_BACKEND_DIR = path.join(process.resourcesPath, "backend");
+const PACKAGED_SERVER_BIN = path.join(PACKAGED_BACKEND_DIR, SERVER_BIN_NAME);
 const READY_TIMEOUT_MS = 15_000;
 const POLL_INTERVAL_MS = 300;
 
@@ -81,30 +90,98 @@ function resolveBunCommand() {
   );
 }
 
-/** 启动 Bun 后端子进程 */
-function spawnServer() {
-  let cmd, shell;
+/**
+ * 打包版把可写的运行时目录放在 userData：
+ *   <userData>/dist、<userData>/node_modules 由安装包内 Resources/backend 同步（版本变化时覆盖），
+ *   <userData>/data 放知识库、配置与模型（模型需用户手动放到 data/models/）。
+ * 后端通过 APP_ROOT 指向该目录，避免写入只读的 .app 包内。
+ */
+function preparePackagedRoot() {
+  const root = app.getPath("userData");
+  const stampFile = path.join(root, ".backend-stamp");
+  const stampPath = path.join(PACKAGED_BACKEND_DIR, ".build-stamp");
+  const stamp = fs.existsSync(stampPath) ? fs.readFileSync(stampPath, "utf8") : "0";
+  fs.mkdirSync(path.join(root, "data"), { recursive: true });
+
+  let current = "";
   try {
-    ({ cmd, shell } = resolveBunCommand());
-  } catch (err) {
-    showErrorOnce("后端启动失败", err.message);
-    throw err;
+    current = fs.readFileSync(stampFile, "utf8");
+  } catch {
+    /* 首次运行 */
   }
-  console.log(`[electron] 启动后端：${cmd} ${SERVER_SCRIPT}`);
+  if (current !== stamp) {
+    for (const name of ["dist", "node_modules"]) {
+      const src = path.join(PACKAGED_BACKEND_DIR, name);
+      if (!fs.existsSync(src)) continue;
+      const dest = path.join(root, name);
+      fs.rmSync(dest, { recursive: true, force: true });
+      fs.cpSync(src, dest, { recursive: true });
+    }
+    // 内置模型：覆盖同名文件但保留 userData 中用户自行放置的其他模型
+    const modelsSrc = path.join(PACKAGED_BACKEND_DIR, "data", "models");
+    if (fs.existsSync(modelsSrc)) {
+      const modelsDest = path.join(root, "data", "models");
+      fs.mkdirSync(modelsDest, { recursive: true });
+      fs.cpSync(modelsSrc, modelsDest, { recursive: true, force: true });
+    }
+    fs.writeFileSync(stampFile, stamp);
+  }
+  return root;
+}
+
+/** 启动后端子进程（开发版 spawn Bun 源码，打包版 spawn 内置单文件后端） */
+function spawnServer() {
+  let cmd, args, shell, cwd, env;
+  if (IS_PACKAGED) {
+    if (!fs.existsSync(PACKAGED_SERVER_BIN)) {
+      const err = new Error(`未找到内置后端：${PACKAGED_SERVER_BIN}`);
+      showErrorOnce("后端启动失败", err.message);
+      throw err;
+    }
+    const root = preparePackagedRoot();
+    cmd = PACKAGED_SERVER_BIN;
+    args = [];
+    shell = false;
+    cwd = root;
+    env = { ...process.env, APP_ROOT: root, PORT: String(PORT), HOST };
+    console.log(`[electron] 启动内置后端：${cmd}（APP_ROOT=${root}）`);
+  } else {
+    try {
+      ({ cmd, shell } = resolveBunCommand());
+    } catch (err) {
+      showErrorOnce("后端启动失败", err.message);
+      throw err;
+    }
+    args = [SERVER_SCRIPT];
+    cwd = PROJECT_ROOT;
+    env = { ...process.env, PORT: String(PORT), HOST };
+    console.log(`[electron] 启动后端：${cmd} ${SERVER_SCRIPT}`);
+  }
   const child = spawn(
     cmd,
-    [SERVER_SCRIPT],
+    args,
     {
-      cwd: PROJECT_ROOT,
-      env: { ...process.env, PORT: String(PORT), HOST },
+      cwd,
+      env,
       stdio: ["ignore", "pipe", "pipe"],
       shell, // 仅回退到 bun.cmd 时才需要 shell
       windowsHide: true,
     },
   );
 
-  child.stdout.on("data", (chunk) => process.stdout.write(`[rag-server] ${chunk}`));
-  child.stderr.on("data", (chunk) => process.stderr.write(`[rag-server] ${chunk}`));
+  const forward = (stream, target) => {
+    stream.on("data", (chunk) => {
+      if (target.destroyed || !target.writable) return;
+      try {
+        target.write(`[rag-server] ${chunk}`);
+      } catch {
+        // 日志管道已关闭，忽略转发，不影响后端与窗口
+      }
+    });
+    stream.on("error", () => {});
+  };
+  forward(child.stdout, process.stdout);
+  forward(child.stderr, process.stderr);
 
   child.on("error", (err) => {
     console.error("[electron] 后端进程启动失败：", err);
@@ -194,8 +271,9 @@ async function bootstrap() {
     console.log(`[electron] 复用已有服务：${BASE_URL}`);
   } else {
     // 2) 启动后端并等待就绪
-    if (!fs.existsSync(SERVER_SCRIPT)) {
-      dialog.showErrorBox("找不到后端", `未找到后端入口：\n${SERVER_SCRIPT}`);
+    const entry = IS_PACKAGED ? PACKAGED_SERVER_BIN : SERVER_SCRIPT;
+    if (!fs.existsSync(entry)) {
+      dialog.showErrorBox("找不到后端", `未找到后端入口：\n${entry}`);
       app.quit();
       return;
     }
