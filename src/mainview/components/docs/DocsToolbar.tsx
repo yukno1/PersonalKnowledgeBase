@@ -96,7 +96,7 @@ export default function DocsToolbar({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onHeading(level)}
               title={`设为 ${level} 级标题，再次点击恢复普通行`}
-              className="font-mono"
+              className="w-6 px-0 font-mono"
             >
               H{level}
             </Button>
@@ -110,6 +110,7 @@ export default function DocsToolbar({
             onClick={() => onEmphasis("bold")}
             aria-label="加粗"
             title="加粗：包裹 **选中文字**，再次点击取消"
+            className="w-6 px-0"
           >
             <Bold />
           </Button>
@@ -121,6 +122,7 @@ export default function DocsToolbar({
             onClick={() => onEmphasis("italic")}
             aria-label="斜体"
             title="斜体：包裹 *选中文字*，再次点击取消"
+            className="w-6 px-0"
           >
             <Italic />
           </Button>

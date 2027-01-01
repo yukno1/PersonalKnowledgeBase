@@ -281,7 +281,7 @@ export default function MarkdownEditor({
                 { fontSize: 15 }
           }
           className={cn(
-            "absolute inset-0 z-10 h-full w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-foreground shadow-none selection:bg-primary/25 [field-sizing:fixed] focus-visible:border-0 focus-visible:ring-0",
+            "absolute inset-0 z-10 h-full w-full resize-none overflow-hidden border-0 rounded-none bg-transparent p-0 text-transparent caret-foreground shadow-none selection:bg-primary/25 [field-sizing:fixed] focus-visible:border-0 focus-visible:ring-0",
             EDITOR_TYPE_CLASS,
           )}
         />
