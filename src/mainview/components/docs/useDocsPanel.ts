@@ -61,6 +61,7 @@ export function useDocsPanel({
   onChanged,
   onStatusChange,
   onOpenDoc,
+  initialDoc,
 }: {
   kb: string;
   /** 当前所在笔记本；仅文档层级传入，用于限定侧边栏与本层选中文档 */
@@ -69,6 +70,8 @@ export function useDocsPanel({
   onChanged: () => void;
   onStatusChange?: (status: DocStatus) => void;
   onOpenDoc?: () => void;
+  /** 外部请求打开的文档（如问答引用跳转）；nonce 区分同名的重复请求 */
+  initialDoc?: { name: string; nonce: number } | null;
 }) {
   const [list, setList] = useState<DocMeta[]>([]);
   const listRef = useRef<DocMeta[]>([]);
@@ -110,6 +113,29 @@ export function useDocsPanel({
   const [committing, setCommitting] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [ingestCollapsed, setIngestCollapsed] = useState(readIngestCollapsed);
+
+  // 外部打开请求：nonce 已消费过的不再重复打开；列表未加载时等 list 更新后重试
+  const pendingOpenRef = useRef<{ name: string; nonce: number } | null>(null);
+  pendingOpenRef.current = initialDoc ?? null;
+  const consumedOpenRef = useRef<number | null>(null);
+
+  async function openPendingDoc() {
+    const pending = pendingOpenRef.current;
+    if (!pending || consumedOpenRef.current === pending.nonce) return;
+    if (!listRef.current.some((d) => d.name === pending.name)) return;
+    consumedOpenRef.current = pending.nonce;
+    await flushSaveRef.current();
+    try {
+      await loadDetail(pending.name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: nonce 变化代表新的打开请求，列表更新后可消费未处理的请求
+  useEffect(() => {
+    void openPendingDoc();
+  }, [initialDoc?.nonce, list.length]);
 
   function toggleIngestCollapsed() {
     setIngestCollapsed((prev) => {

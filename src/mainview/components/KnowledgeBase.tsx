@@ -63,6 +63,7 @@ export default function KnowledgeBase({
   onKbRenamed,
   onKbDeleted,
   onDocStatusChange,
+  initialDoc,
 }: {
   kbs: KnowledgeBaseInfo[];
   kb: string;
@@ -80,6 +81,8 @@ export default function KnowledgeBase({
   onKbRenamed: (from: string, to: string) => Promise<void>;
   onKbDeleted: (name: string) => Promise<void>;
   onDocStatusChange?: (status: DocStatus) => void;
+  /** 外部请求打开的文档（问答引用跳转），由 useDocsPanel 消费 */
+  initialDoc?: { name: string; nonce: number } | null;
 }) {
   const [stats, setStats] = useState<StoreStats | null>(null);
   const [chunks, setChunks] = useState<Chunk[]>([]);
@@ -117,6 +120,7 @@ export default function KnowledgeBase({
     refreshKey,
     onChanged,
     onStatusChange: onDocStatusChange,
+    initialDoc,
   });
 
   async function fetchNotebooks() {

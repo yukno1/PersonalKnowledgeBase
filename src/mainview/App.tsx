@@ -107,6 +107,19 @@ export default function App() {
   const [stats, setStats] = useState<StoreStats | null>(null);
   const [connected, setConnected] = useState(false);
   const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
+  // 问答引用跳转：待知识库页打开的文档；nonce 区分对同一文档的重复点击
+  const [pendingDoc, setPendingDoc] = useState<{
+    kb: string;
+    name: string;
+    nonce: number;
+  } | null>(null);
+
+  /** 从问答页跳到知识库页并打开指定文档（定位到其所在笔记本的文档层级） */
+  const openDocInKb = (kb: string, name: string, folder: string) => {
+    setPendingDoc({ kb, name, nonce: Date.now() });
+    navigate({ level: "docs", kb, notebook: folder });
+    openTab("kb");
+  };
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
   const onDocStatusChange = useCallback((status: DocStatus) => {
@@ -294,6 +307,7 @@ export default function App() {
                   onEval={(e) => setLastEval({ ...e, kb: selection.chat })}
                   onOpenSettings={() => openTab("settings")}
                   onShowEval={() => openTab("eval")}
+                  onOpenDocInKb={openDocInKb}
                 />
               </main>
             ) : tab === "kb" ? (
@@ -316,6 +330,11 @@ export default function App() {
                   onKbRenamed={handleKbRenamed}
                   onKbDeleted={reloadKbs}
                   onDocStatusChange={onDocStatusChange}
+                  initialDoc={
+                    pendingDoc && pendingDoc.kb === selection.kb
+                      ? { name: pendingDoc.name, nonce: pendingDoc.nonce }
+                      : null
+                  }
                 />
               </main>
             ) : tab === "settings" ? (

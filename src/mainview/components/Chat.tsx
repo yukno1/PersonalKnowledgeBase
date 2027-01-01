@@ -43,6 +43,7 @@ export default function Chat({
   onEval,
   onOpenSettings,
   onShowEval,
+  onOpenDocInKb,
 }: {
   kbs: KnowledgeBaseInfo[];
   kb: string;
@@ -50,6 +51,8 @@ export default function Chat({
   onEval: (e: AnswerWithSources, kb: string) => void;
   onOpenSettings: () => void;
   onShowEval: () => void;
+  /** 引用预览弹窗里的"在知识库中打开"：切到知识库页并定位该文档 */
+  onOpenDocInKb?: (kb: string, docName: string, folder: string) => void;
 }) {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [sessions, setSessions] = useState<ChatSession[]>(loadSessions);
@@ -295,6 +298,8 @@ export default function Chat({
                   <ChatMessageView
                     key={m.id}
                     message={m}
+                    kb={active?.kb ?? kb}
+                    onOpenDocInKb={onOpenDocInKb}
                     onRetry={
                       m.role === "assistant" && m.status === "error" && i > 0 && messages[i - 1]?.role === "user"
                         ? () => void handleSend(messages[i - 1]!.content)

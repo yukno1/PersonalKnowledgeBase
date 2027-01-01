@@ -2,7 +2,6 @@ import {
   BrainCircuit,
   Check,
   ChevronDown,
-  ChevronRight,
   CircleAlert,
   Loader2,
   Wrench,
@@ -39,7 +38,7 @@ export default function TracePanel({
   status?: "streaming" | "done" | "error";
   error?: string;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<TraceTab>("thinking");
 
   const merged = useMemo(() => mergeSteps(steps), [steps]);
@@ -56,12 +55,12 @@ export default function TracePanel({
       : `已调用 ${tools.length} 个工具 · ${merged.length} 个步骤 · 累计 ${(totalMs / 1000).toFixed(1)}s`;
 
   return (
-    <div className="rounded-xl border border-border bg-muted/35 overflow-hidden">
+    <div className="rounded-xl overflow-hidden">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs hover:bg-muted/60 transition-colors"
+        className="inline-flex max-w-full items-center gap-2 px-3 py-2 rounded-lg text-left text-xs hover:bg-muted/60 transition-colors"
       >
         {running ? (
           <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
@@ -72,13 +71,25 @@ export default function TracePanel({
         )}
         <span className="font-medium text-foreground">思考过程</span>
         <span className="text-muted-foreground truncate">{summary}</span>
-        <span className="ml-auto shrink-0 text-muted-foreground">
-          {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        <span className="shrink-0 text-muted-foreground">
+          <ChevronDown
+            className={cn(
+              "size-3.5 transition-transform duration-200",
+              open ? "" : "-rotate-90",
+            )}
+          />
         </span>
       </button>
 
-      {open && (
-        <div className="border-t border-border bg-background/70 px-3 pt-2 pb-2.5">
+      {/* grid-rows 0fr/1fr 折叠技巧：内容高度可变也能平滑过渡 */}
+      <div
+        className={cn(
+          "grid transition-[grid-template-rows] duration-200 ease-out",
+          open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+        )}
+      >
+        <div className="overflow-hidden">
+          <div className="bg-background/70 px-3 pt-2 pb-2.5">
           <div className="flex items-center gap-1 mb-2">
             <button
               type="button"
@@ -160,8 +171,9 @@ export default function TracePanel({
               {error}
             </p>
           )}
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }
