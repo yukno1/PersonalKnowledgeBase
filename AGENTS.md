@@ -41,6 +41,12 @@ bun run typecheck      # tsc --noEmit
 - 中文注释与中文 UI 文案；核心算法处解释"为什么"，保持原理可读性。
 - 测试使用 `bun:test`，文件读写必须在临时目录（参见 `docs.test.ts`），绝不触碰生产 `data/`。涉及本地 ONNX 模型的真实推理回归仅在模型存在时运行，契约测试用 mock 保证离线可跑。
 
+## 子代理分工
+
+- **与 UI 界面有关的全部交给 `ui-editor`**：页面、组件、样式、交互、中文文案、动效与操作流程等改动，一律委派 `.codebuddy/agents/ui-editor.md`（已加载 `oil-ui`、`oil-motion-effect`、`oil-ux` 技能），主 Agent 不直接改 `src/mainview/` 下的界面代码。
+- **与 RAG 有关的全部交给 `rag-workflow`**：采集、分块、嵌入、存储、混合检索、Prompt、生成、评估、编排及配套 server API / 契约同步，一律委派 `.codebuddy/agents/rag-workflow.md`，主 Agent 不直接改 `src/bun/rag/` 下的核心链路。
+- 委派时交代清楚改动范围、涉及的不变量与返回要求；同时涉及 UI 与 RAG 的需求由主 Agent 拆分后分别委派，避免两个子代理同时修改同一文件（如 `src/shared/types.ts`）。
+
 ## 必须遵守的不变量
 
 1. **密钥安全**：`GET /api/config` 掩码 `apiKey`；`POST /api/config` 忽略前端传来的 key，沿用磁盘/环境变量值；来自 env 的 key 不落盘（`saveConfig`）。API key 不硬编码、不出现在响应与日志中。服务仅绑定 `127.0.0.1`，不开通配符 CORS。
