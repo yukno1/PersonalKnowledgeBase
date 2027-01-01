@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
-import { createOnnxProvider, checkModelFiles } from "../embed/onnx";
-import type { OnnxDeps } from "../embed/onnx";
+import { createOnnxProvider, checkModelFiles, prepareOnnxBackend } from "../embed/onnx";
+import type { OnnxBackendState, OnnxDeps } from "../embed/onnx";
 import { DEFAULT_CONFIG } from "../config";
 import { projectPath } from "../paths";
 
@@ -30,6 +30,7 @@ function fakeExtractor(dim: number, calls: Array<{ texts: string[]; options: unk
 function depsFor(dim: number, calls: Array<{ texts: string[]; options: unknown }>, initCount: { n: number }): Partial<OnnxDeps> {
   return {
     assertModelFiles() {},
+    async prepareBackend() {}, // 保持契约测试离线，不加载真实 WASM/原生 binding
     async loadExtractor() {
       initCount.n++;
       return fakeExtractor(dim, calls);
@@ -72,6 +73,7 @@ describe("onnx provider 契约", () => {
     // extractor 产出 3 维，但配置声明 4 维
     const deps: Partial<OnnxDeps> = {
       assertModelFiles() {},
+      async prepareBackend() {},
       async loadExtractor() {
         return fakeExtractor(3, []);
       },
@@ -83,6 +85,7 @@ describe("onnx provider 契约", () => {
   test("模型输出条数 ≠ 输入条数时抛错", async () => {
     const deps: Partial<OnnxDeps> = {
       assertModelFiles() {},
+      async prepareBackend() {},
       async loadExtractor() {
         return async () => ({ tolist: () => [[1, 0, 0, 0]] }); // 只返回 1 条
       },
@@ -96,6 +99,68 @@ describe("onnx provider 契约", () => {
     const p = createOnnxProvider(makeConfig(4).embedding, depsFor(4, [], init));
     expect(await p.embed([])).toEqual([]);
     expect(init.n).toBe(0);
+  });
+
+  test("prepareBackend 在校验模型后、加载 extractor 前调用，且单例只执行一次", async () => {
+    const events: string[] = [];
+    const deps: Partial<OnnxDeps> = {
+      assertModelFiles() {
+        events.push("assert");
+      },
+      async prepareBackend() {
+        events.push("prepare");
+      },
+      async loadExtractor() {
+        events.push("load");
+        return fakeExtractor(4, []);
+      },
+    };
+    const p = createOnnxProvider(makeConfig(4).embedding, deps);
+    await p.embed(["a"]);
+    await p.embed(["b"]);
+    expect(events).toEqual(["assert", "prepare", "load"]);
+  });
+});
+
+describe("ONNX 后端选择", () => {
+  test("wasm 默认后端注入 onnxruntime-web", async () => {
+    const state: OnnxBackendState = { active: null };
+    let injected = 0;
+    await prepareOnnxBackend("wasm", state, async () => {
+      injected++;
+    });
+    expect(injected).toBe(1);
+    expect(state.active).toBe("wasm");
+  });
+
+  test("node-cpu 后端跳过 WASM 注入，走原生 CPU EP", async () => {
+    const state: OnnxBackendState = { active: null };
+    let injected = 0;
+    await prepareOnnxBackend("node-cpu", state, async () => {
+      injected++;
+    });
+    expect(injected).toBe(0);
+    expect(state.active).toBe("node-cpu");
+  });
+
+  test("同进程切换后端报错，提示需重启服务", async () => {
+    const state: OnnxBackendState = { active: "wasm" };
+    let injected = 0;
+    await expect(
+      prepareOnnxBackend("node-cpu", state, async () => {
+        injected++;
+      }),
+    ).rejects.toThrow(/切换到 node-cpu 需重启服务/);
+    expect(injected).toBe(0);
+    expect(state.active).toBe("wasm");
+  });
+
+  test("WASM 全局 symbol 已注入时切 node-cpu 报错", async () => {
+    const state: OnnxBackendState = { active: null };
+    await expect(prepareOnnxBackend("node-cpu", state, async () => {}, () => true)).rejects.toThrow(
+      /WASM 后端已注入/,
+    );
+    expect(state.active).toBe(null);
   });
 });
 

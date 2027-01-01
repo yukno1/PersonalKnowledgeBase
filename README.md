@@ -58,6 +58,7 @@ fetch    Document/NodeParser/Embedding/Index      RRF       LLM    命中率
 | 环境变量 | 说明 |
 |---|---|
 | `EMBEDDING_PROVIDER` | `onnx`（默认，本地模型）/ `cloud` / `ollama`（API） |
+| `EMBEDDING_ONNX_BACKEND` | `wasm`（默认，稳定）/ `node-cpu`（原生 CPU EP，需重启服务并重建索引） |
 | `EMBEDDING_DIMENSION` | 向量维度，切换模型后需与索引一致 |
 | `EMBEDDING_API_KEY` / `EMBEDDING_BASE_URL` / `EMBEDDING_MODEL` | 云端 embedding |
 | `LLM_PROVIDER` | `extractive` / `cloud` / `ollama` |
@@ -67,7 +68,7 @@ fetch    Document/NodeParser/Embedding/Index      RRF       LLM    命中率
 
 **切换 `ENGINE` 不需要重建索引**：两条引擎共用每个知识库各自的向量索引与手写 RRF 混合检索；只有切换 embedding provider / 维度时才需要重建。
 
-**切换 embedding 模型/维度后必须重建所有知识库索引**：在对应知识库点「清空索引」（`pipeline.rebuild()`）或删除 `data/kbs/<名称>/kb.orama` 后重新入库。
+**切换 embedding 模型/维度或 ONNX 后端后必须重建所有知识库索引**：在对应知识库点「清空索引」（`pipeline.rebuild()`）或删除 `data/kbs/<名称>/kb.orama` 后重新入库。
 
 ## 多知识库
 
@@ -117,7 +118,8 @@ data/models/Xenova/bge-small-zh-v1.5/
 
 几个设计点（原理优先）：
 - **懒加载**：不在启动时加载模型，首次向量化（入库/问答/对比）才初始化；模型缺失时给出带路径的清晰错误，不降级、不崩溃，其余功能照常。
-- **WASM 注入**：transformers.js 在 Bun 下默认加载 native `onnxruntime-node`（有 segfault 记录），代码先把 `onnxruntime-web`（WASM）注入 `globalThis[Symbol.for("onnxruntime")]` 绕开它——保持零 native 依赖。v3.8.1 的 global ORT 分支不会填充 `supportedDevices`，因此传 `device:"auto"` 让 ORT Web 自己回落到 wasm（显式传 `"wasm"` 反而会报 Unsupported device）。
+- **WASM 注入（默认）**：transformers.js 在 Bun 下默认加载 native `onnxruntime-node`（有 segfault 记录），代码先把 `onnxruntime-web`（WASM）注入 `globalThis[Symbol.for("onnxruntime")]` 绕开它——保持零 native 依赖。v3.8.1 的 global ORT 分支不会填充 `supportedDevices`，因此传 `device:"auto"` 让 ORT Web 自己回落到 wasm（显式传 `"wasm"` 反而会报 Unsupported device）。
+- **可选原生 CPU 后端**：设 `embedding.onnxBackend: "node-cpu"`（或 `EMBEDDING_ONNX_BACKEND=node-cpu`）在启动期跳过 WASM 注入，让 transformers.js 用 `onnxruntime-node` 的 CPU EP。本机 macOS arm64 / Bun 1.4.5 实测 bge-small-zh-v1.5 qint8 模型，batch=1 p50 从 78.3ms 降到 9.1ms（约 8.6 倍），batch=32 从 2586.6ms 降到 237.6ms；CoreML EP 在动态形状下编译后推理崩溃、静态形状只下沉 25/386 节点且更慢，故不采用。注意：`onnxruntime-node` 在 Bun 下无官方支持且存在偶发退出期 native panic；后端与 WASM 的输出余弦约 0.997~0.999，且 transformers.js 在模块加载时定死后端，因此**切换后端必须重启服务并重建所有知识库索引**。`scripts/bench-onnx-ep.ts` 可复跑该对照基准。
 - **离线**：`env.allowRemoteModels = false`，只读本地目录。
 - **CLS pooling + L2 归一化**：bge 取 `[CLS]` 位作整句向量；v3 的参数名是小写 `cls`，归一化后余弦相似度退化为点积。
 - **512 维**：切换模型或维度后须重建所有知识库索引（删 `data/kbs/<名称>/kb.orama` 重新抓取）。

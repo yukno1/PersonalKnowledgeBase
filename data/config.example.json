@@ -4,6 +4,7 @@
     "provider": "onnx",
     "model": "Xenova/bge-small-zh-v1.5",
     "dimension": 512,
+    "onnxBackend": "wasm",
     "baseUrl": "https://api.openai.com/v1",
     "apiKey": ""
   },

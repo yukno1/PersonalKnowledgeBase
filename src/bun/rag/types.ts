@@ -227,6 +227,8 @@ export interface AppConfig {
     provider: "onnx" | "cloud" | "ollama";
     model: string;
     dimension: number;
+    /** provider=onnx 的执行后端：wasm 为默认（稳定）；node-cpu 走原生 CPU EP（需重启生效） */
+    onnxBackend?: "wasm" | "node-cpu";
     baseUrl?: string;
     apiKey?: string;
   };

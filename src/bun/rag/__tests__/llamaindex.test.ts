@@ -225,6 +225,26 @@ describe("引擎分派与配置", () => {
       else process.env.EMBEDDING_PROVIDER = prev;
     }
   });
+
+  test("EMBEDDING_ONNX_BACKEND 校验：仅接受 wasm/node-cpu，非法值回退默认", () => {
+    const prev = process.env.EMBEDDING_ONNX_BACKEND;
+    try {
+      delete process.env.EMBEDDING_ONNX_BACKEND;
+      const baseline = loadConfig().embedding.onnxBackend;
+      expect(baseline).toBe("wasm");
+      for (const b of ["wasm", "node-cpu"] as const) {
+        process.env.EMBEDDING_ONNX_BACKEND = b;
+        expect(loadConfig().embedding.onnxBackend).toBe(b);
+      }
+      process.env.EMBEDDING_ONNX_BACKEND = "coreml";
+      expect(loadConfig().embedding.onnxBackend).toBe(baseline);
+      process.env.EMBEDDING_ONNX_BACKEND = "bogus";
+      expect(loadConfig().embedding.onnxBackend).toBe(baseline);
+    } finally {
+      if (prev === undefined) delete process.env.EMBEDDING_ONNX_BACKEND;
+      else process.env.EMBEDDING_ONNX_BACKEND = prev;
+    }
+  });
 });
 
 /** 真实 ONNX 集成回归：只在用户已放好模型时跑，CI/无模型环境自动跳过 */

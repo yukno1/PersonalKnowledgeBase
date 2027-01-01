@@ -33,6 +33,7 @@ import { api } from "../api";
 
 type Engine = AppConfig["engine"];
 type EmbeddingProvider = AppConfig["embedding"]["provider"];
+type OnnxBackend = NonNullable<AppConfig["embedding"]["onnxBackend"]>;
 type LlmProvider = AppConfig["llm"]["provider"];
 type Store = AppConfig["store"];
 type ChunkStrategy = AppConfig["chunk"]["strategy"];
@@ -53,6 +54,7 @@ const EMBEDDING_PROVIDERS: readonly EmbeddingProvider[] = [
   "cloud",
   "ollama",
 ];
+const ONNX_BACKENDS: readonly OnnxBackend[] = ["wasm", "node-cpu"];
 const LLM_PROVIDERS: readonly LlmProvider[] = ["extractive", "cloud", "ollama"];
 const STORES: readonly Store[] = ["orama", "sqlite"];
 const STRATEGIES: readonly ChunkStrategy[] = ["paragraph", "fixed", "overlap"];
@@ -583,6 +585,22 @@ export default function Settings({
                             options={EMBEDDING_PROVIDERS}
                           />
                         </SettingRow>
+                        {config.embedding.provider === "onnx" && (
+                          <SettingRow
+                            label="ONNX 后端"
+                            hint="切换后需重启服务并重建所有知识库索引"
+                          >
+                            <ConfigSelect
+                              value={config.embedding.onnxBackend ?? "wasm"}
+                              onChange={(v) =>
+                                patch({
+                                  embedding: { ...config.embedding, onnxBackend: v },
+                                })
+                              }
+                              options={ONNX_BACKENDS}
+                            />
+                          </SettingRow>
+                        )}
                         <SettingRow label="Embedding 模型">
                           <Input
                             value={config.embedding.model}
@@ -979,6 +997,8 @@ function SectionNotes({
               维）。请把模型文件放到
               data/models/Xenova/bge-small-zh-v1.5/（config.json、tokenizer.json、model_qint8.onnx
               或 onnx/model_quantized.onnx）；首次向量化时懒加载，不联网、不自动下载。
+              ONNX 后端默认 wasm；可选 node-cpu（原生 CPU EP，macOS 实测约 8 倍快，但 Bun
+              下原生 addon 有偶发退出崩溃风险），切换后需重启服务并重建所有知识库索引。
             </AlertDescription>
           </Alert>
         )}

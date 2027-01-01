@@ -18,6 +18,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     provider: "onnx",
     model: "Xenova/bge-small-zh-v1.5",
     dimension: 512,
+    onnxBackend: "wasm",
     baseUrl: "https://api.openai.com/v1",
     apiKey: "",
   },
@@ -77,6 +78,14 @@ function applyEnvOverrides(config: AppConfig): AppConfig {
       console.warn(`[config] 忽略非法 EMBEDDING_PROVIDER=${p}，可选：onnx | cloud | ollama`);
     }
   }
+  if (env.EMBEDDING_ONNX_BACKEND) {
+    const b = env.EMBEDDING_ONNX_BACKEND;
+    if (b === "wasm" || b === "node-cpu") {
+      out.embedding.onnxBackend = b;
+    } else {
+      console.warn(`[config] 忽略非法 EMBEDDING_ONNX_BACKEND=${b}，可选：wasm | node-cpu`);
+    }
+  }
   if (env.EMBEDDING_MODEL) out.embedding.model = env.EMBEDDING_MODEL;
   if (env.EMBEDDING_DIMENSION) out.embedding.dimension = Number(env.EMBEDDING_DIMENSION);
   if (env.EMBEDDING_BASE_URL) out.embedding.baseUrl = env.EMBEDDING_BASE_URL;
@@ -126,6 +135,15 @@ function clampPositive(config: AppConfig): AppConfig {
   if (provider !== config.embedding.provider) {
     console.warn(`[config] 忽略非法 embedding.provider=${String(config.embedding.provider)}，使用 ${provider}`);
   }
+  const onnxBackend =
+    config.embedding.onnxBackend === "wasm" || config.embedding.onnxBackend === "node-cpu"
+      ? config.embedding.onnxBackend
+      : DEFAULT_CONFIG.embedding.onnxBackend;
+  if (onnxBackend !== config.embedding.onnxBackend) {
+    console.warn(
+      `[config] 忽略非法 embedding.onnxBackend=${String(config.embedding.onnxBackend)}，使用 ${onnxBackend}`,
+    );
+  }
   return {
     ...config,
     engine: config.engine === "llamaindex" || config.engine === "handwritten" ? config.engine : DEFAULT_CONFIG.engine,
@@ -135,6 +153,7 @@ function clampPositive(config: AppConfig): AppConfig {
     embedding: {
       ...config.embedding,
       provider,
+      onnxBackend,
       dimension: Math.max(1, Math.floor(config.embedding.dimension) || DEFAULT_CONFIG.embedding.dimension),
     },
     chunk: { ...config.chunk, size, overlap },
