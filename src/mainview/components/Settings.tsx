@@ -5,8 +5,8 @@ import {
   ChevronDown,
   Cloud,
   Cpu,
-  Database,
   Info,
+  Library,
   PenLine,
   Search,
   Server,
@@ -217,7 +217,7 @@ const SECTIONS: readonly [Section, ...Section[]] = [
     id: "kb",
     label: "知识库",
     description: "文档入库前的分块与 Embedding 规则（修改后需重建各库索引）",
-    icon: Database,
+    icon: Library,
   },
   {
     id: "qa",

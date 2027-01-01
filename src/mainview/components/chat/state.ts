@@ -1,7 +1,7 @@
 import type { SourceRef, TraceStep } from "../../../shared/types";
 import type { ChatMessageItem, ChatSession } from "./types";
 
-const STORAGE_KEY = "dailyapp.chatSessions";
+const STORAGE_KEY = "minerva.chatSessions";
 const MAX_SESSIONS = 30;
 
 export function makeId(): string {

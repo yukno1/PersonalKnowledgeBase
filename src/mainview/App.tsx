@@ -1,8 +1,8 @@
 import {
   ChartNoAxesCombined,
-  Database,
   Download,
   ExternalLink,
+  Library,
   Settings,
   Sparkle,
 } from "lucide-react";
@@ -26,7 +26,6 @@ import { formatDate } from "./components/docs/format";
 import type { DocStatus } from "./components/docs/useDocsPanel";
 import EvalPanel from "./components/EvalPanel";
 import KnowledgeBase from "./components/KnowledgeBase";
-import KbSelect from "./components/kb/KbSelect";
 import type { KbLocation } from "./components/kb/KbSidebar";
 import SettingsPanel from "./components/Settings";
 import UrlIngest from "./components/UrlIngest";
@@ -36,7 +35,7 @@ type Page = "kb" | "ingest" | "chat";
 type Selection = Record<Page, string>;
 type LastEval = (AnswerWithSources & { kb?: string }) | null;
 
-const SELECTION_KEY = "dailyapp.kbSelection";
+const SELECTION_KEY = "minerva.kbSelection";
 
 // 「设置」固定在侧边栏底部，底部状态栏只在知识库页显示（含文档编辑视图）
 const TABS: Array<{
@@ -45,7 +44,7 @@ const TABS: Array<{
   icon: typeof Sparkle;
 }> = [
   { id: "chat", label: "问答", icon: Sparkle },
-  { id: "kb", label: "知识库", icon: Database },
+  { id: "kb", label: "知识库", icon: Library },
   { id: "ingest", label: "抓取", icon: Download },
   { id: "eval", label: "评估", icon: ChartNoAxesCombined },
 ];
@@ -239,7 +238,7 @@ export default function App() {
       <div className="app-shell h-screen flex flex-col">
         {/* 深色抬头：与侧边栏同色无缝衔接，窗口按钮由 Electron titleBarOverlay 绘制 */}
         <header className="chrome-dark chrome-titlebar h-8 shrink-0 bg-background text-sm text-foreground flex items-center px-3 select-none">
-          RAG 学习工作台
+          Minerva
         </header>
 
         <div className="flex-1 min-h-0 flex">
@@ -363,18 +362,20 @@ export default function App() {
             {tab === "kb" && (
               <footer className="h-9 shrink-0 bg-background text-xs text-muted-foreground flex items-center justify-between gap-4 px-4 border-t border-border">
                 <div className="flex items-center gap-3 min-w-0">
-                  <KbSelect
-                    kbs={kbs}
-                    value={selection.kb}
-                    onChange={(name) => {
-                      navigate({ level: "notebooks", kb: name, notebook: null });
-                    }}
-                    size="sm"
-                    connected={connected}
-                    position="popper"
-                    side="top"
-                    className="h-7 gap-1.5 w-auto max-w-[240px] border-transparent px-2 text-xs hover:bg-accent"
-                  />
+                  <span
+                    title={selection.kb}
+                    className="inline-flex items-center gap-1.5 min-w-0 max-w-[240px]"
+                  >
+                    <span
+                      className={cn(
+                        "size-2 rounded-full shrink-0",
+                        connected ? "bg-emerald-500" : "bg-slate-400",
+                      )}
+                    />
+                    <span className="truncate font-semibold text-foreground/80">
+                      {selection.kb || "无知识库"}
+                    </span>
+                  </span>
                   <span className="whitespace-nowrap">
                     文档 {stats?.documents ?? "—"} · 片段 {stats?.chunks ?? "—"}{" "}
                     · 维度 {stats?.dimension ?? "—"}

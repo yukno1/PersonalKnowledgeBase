@@ -19,7 +19,7 @@ function doc(name: string, synced: boolean): DocMeta {
 describe("入库暂存区（纯函数）", () => {
   test("按知识库隔离存储键", () => {
     expect(stagedStorageKey("默认知识库")).toBe(
-      "dailyapp.stagedDocs.默认知识库",
+      "minerva.stagedDocs.默认知识库",
     );
   });
 

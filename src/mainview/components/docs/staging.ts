@@ -1,6 +1,6 @@
 import type { DocMeta } from "../../../shared/types";
 
-const STAGED_KEY_PREFIX = "dailyapp.stagedDocs.";
+const STAGED_KEY_PREFIX = "minerva.stagedDocs.";
 
 /** 暂存区按知识库隔离持久化，切换库或刷新页面后仍能记住已选文件 */
 export function stagedStorageKey(kb: string): string {

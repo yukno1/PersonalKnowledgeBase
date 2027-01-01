@@ -1,5 +1,5 @@
 {
-  "name": "dailyapp",
+  "name": "minerva",
   "type": "module",
   "private": true,
   "main": "src/electron/main.cjs",

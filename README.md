@@ -1,4 +1,4 @@
-# RAG 与知识库学习项目
+# Minerva — RAG 与知识库学习工作台
 
 从零手写的 RAG（检索增强生成）学习项目。目标是**理解每一步的原理**，而不是用框架快速拼成品。核心链路全部手写，刻意避开 LangChain.js 之类封装。
 
@@ -196,7 +196,7 @@ data/models/onnx-community/laya-onnx/
 
 ## 聊天式问答、流式输出与执行轨迹
 
-问答页采用常见 AI 聊天界面布局：左侧会话栏（新建/搜索/按时间分组/删除，记录保存在浏览器 `localStorage` 的 `dailyapp.chatSessions`），中间欢迎页 + 居中大输入框与快捷提问，对话中消息气泡右对齐、助手回答左对齐并固定底部输入框。
+问答页采用常见 AI 聊天界面布局：左侧会话栏（新建/搜索/按时间分组/删除，记录保存在浏览器 `localStorage` 的 `minerva.chatSessions`），中间欢迎页 + 居中大输入框与快捷提问，对话中消息气泡右对齐、助手回答左对齐并固定底部输入框。
 
 - **流式接口**：`POST /api/ask/stream?kb=<名称>` 返回 SSE，事件依次为 `step`（执行轨迹）、`token`（答案增量）、`answer`（完整 `AnswerWithSources`），失败发 `error`。原 `POST /api/ask` 保留不变，同样附带 `trace` 字段。流式请求自行持有 `kb-gate` 共享租约直到 SSE 流结束，避免知识库重命名/删除打断在途回答。
 - **执行轨迹契约**：`src/bun/rag/types.ts` 的 `TraceStep` / `AnswerWithSources.trace`。两条引擎（`pipeline.ts` 与 `llamaindex/pipeline.ts`）和 `retrieve/hybrid.ts` 通过 `trace.ts` 的收集器上报真实步骤：问题向量化、`vectorSearch`、`fullTextSearch`、RRF 融合、上下文组装、LLM 生成、引用与 grounded 评估；同一步先发 `running` 再发 `done/error`，前端按 `id` 合并。

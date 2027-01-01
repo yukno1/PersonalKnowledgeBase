@@ -1,4 +1,4 @@
-import { Database } from "lucide-react";
+import { Library } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -48,7 +48,7 @@ export default function KbSelect({
         aria-label="选择知识库"
       >
         {connected === undefined ? (
-          <Database className="size-4 mr-1 shrink-0" />
+          <Library className="size-4 mr-1 shrink-0" />
         ) : (
           <span
             className={cn(

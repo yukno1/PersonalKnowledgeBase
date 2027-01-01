@@ -1,4 +1,4 @@
-# AGENTS.md — dailyapp（RAG 与知识库学习工作台）
+# AGENTS.md — Minerva（RAG 与知识库学习工作台）
 
 面向在本仓库工作的 AI 编码代理。目标与约束以 `README.md`、`PLAN.md` 为背景，本文件只记录落地约定与不可破坏的不变量。
 

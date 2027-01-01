@@ -23,7 +23,7 @@ import { readStaged, reconcileStaged, writeStaged } from "./staging";
 import { docsInteractionReducer, initialInteractionState } from "./state";
 
 const EMPTY_FORMAT: ActiveFormat = { heading: 0, bold: false, italic: false };
-const INGEST_COLLAPSED_KEY = "dailyapp.docs.ingestCollapsed";
+const INGEST_COLLAPSED_KEY = "minerva.docs.ingestCollapsed";
 
 function readIngestCollapsed(): boolean {
   try {

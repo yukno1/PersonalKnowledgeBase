@@ -1,6 +1,6 @@
 import {
   ChartNoAxesCombined,
-  Database,
+  Library,
   Quote,
   Search,
   Sparkles,
@@ -247,10 +247,10 @@ export default function Chat({
           <div className="flex-1 min-h-0 overflow-auto flex flex-col items-center justify-center px-6 py-10">
             <div className="w-full max-w-[680px] flex flex-col items-center">
               <span className="mb-3 rounded-full bg-emerald-100 px-3 py-0.5 text-[11px] font-medium text-emerald-700">
-                RAG 学习工作台
+                Minerva
               </span>
               <div className="text-[44px] font-black tracking-tight leading-none text-foreground select-none">
-                rag<span className="text-primary">copilot</span>
+                Minerva
               </div>
               <div className="mt-2 mb-9 text-[11px] tracking-[0.28em] uppercase text-muted-foreground">
                 knowledge base assistant
@@ -296,7 +296,7 @@ export default function Chat({
                 {active?.title ?? "新对话"}
               </h1>
               <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground max-w-[180px]">
-                <Database className="size-3 shrink-0" />
+                <Library className="size-3 shrink-0" />
                 <span className="truncate">{active?.kb || kb}</span>
               </span>
               <div className="ml-auto flex items-center gap-1.5">

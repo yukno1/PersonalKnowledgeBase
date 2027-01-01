@@ -12,7 +12,7 @@
 
 ## Context
 
-用户想从零搭建一个**学习 RAG 与知识库的项目**，目标是理解 RAG 每一步的原理，而不是快速拼出一个成品。工作区 `e:\Workspace\dailyapp` 目前完全为空，没有现有代码或依赖可复用，因此所有代码从零编写。
+用户想从零搭建一个**学习 RAG 与知识库的项目**，目标是理解 RAG 每一步的原理，而不是快速拼出一个成品。工作区 `e:\Workspace\minerva` 目前完全为空，没有现有代码或依赖可复用，因此所有代码从零编写。
 
 核心诉求：网络信息抓取 → 存入知识库 → 接入大模型问答 → （后期）自定义工作流。
 
@@ -50,7 +50,7 @@
 ## 项目结构
 
 ```
-dailyapp/
+minerva/
 ├── package.json, bun.lock, tsconfig.json
 ├── README.md
 ├── data/                             # 本地数据（gitignore）

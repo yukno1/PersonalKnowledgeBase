@@ -158,7 +158,7 @@ function createWindow() {
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    title: "RAG 学习工作台",
+    title: "Minerva",
     // 深色覆盖标题栏：与侧边栏同色无缝衔接，彻底消除抬头与侧边栏之间的分界线；
     // Windows/Linux 由 titleBarOverlay 绘制最小化/最大化/关闭按钮；macOS 保留原生红黄绿按钮，
     // 开启 Window Controls Overlay 以向渲染层暴露 env(titlebar-area-x) 安全区，避免抬头文字与按钮重叠
